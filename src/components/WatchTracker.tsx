@@ -11,20 +11,20 @@ import {
   RefreshCw, Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PopcornBucket, Kernel } from "@/components/cinema/Popcorn";
+import { PopcornLine, Sunburst, Diamond } from "@/components/cinema/Popcorn";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
-const STATUSES: { key: WatchStatus; label: string; kicker: string; emoji: string; empty: string; icon: typeof Play }[] = [
-  { key: "watching", label: "Currently watching", kicker: "Now showing",    emoji: "🎬", empty: "The screen is dark. What's playing?", icon: Play },
-  { key: "want",     label: "Want to watch",      kicker: "Coming soon",    emoji: "🎟️", empty: "No tickets yet. Add something to look forward to.", icon: Bookmark },
-  { key: "watched",  label: "Watched",            kicker: "Credits rolled", emoji: "🍿", empty: "Nothing finished yet.", icon: Check },
+const STATUSES: { key: WatchStatus; label: string; kicker: string; empty: string; icon: typeof Play }[] = [
+  { key: "watching", label: "Currently watching", kicker: "Now showing",    empty: "Nothing on the screen tonight.", icon: Play },
+  { key: "want",     label: "Want to watch",      kicker: "Coming soon",    empty: "Add something to look forward to.", icon: Bookmark },
+  { key: "watched",  label: "Watched",            kicker: "Credits rolled", empty: "Nothing finished yet.", icon: Check },
 ];
 
 const STATUS_ACCENT: Record<WatchStatus, string> = {
-  watching: "#ff6b7d", // marquee red
-  want:     "#f5c84c", // butter gold
-  watched:  "#8fdcaa", // mint
+  watching: "#d9a093", // dusty rose
+  want:     "#c9a96a", // champagne
+  watched:  "#a9b79a", // sage
 };
 
 const TYPE_LABEL: Record<WatchType, { plural: string; singular: string; icon: typeof Tv }> = {
@@ -49,7 +49,7 @@ function StarRating({ value, onChange }: { value?: number; onChange: (v: number 
           onClick={() => onChange(value === n ? undefined : n)}
           className="p-0.5 transition-transform hover:scale-110">
           <Star size={14}
-            className={cn((value ?? 0) >= n ? "fill-[#f5c84c] text-[#f5c84c]" : "text-[#d3c2ab]/40")} />
+            className={cn((value ?? 0) >= n ? "fill-[#c9a96a] text-[#c9a96a]" : "text-[#b5aa98]/35")} />
         </button>
       ))}
     </div>
@@ -77,7 +77,7 @@ function ProviderLogos({ item, detecting }: { item: WatchItem; detecting: boolea
       {shown.map((p) => (
         // eslint-disable-next-line @next/next/no-img-element
         <img key={p.name} src={p.logo} alt={p.name} title={p.name}
-          className="w-6 h-6 rounded-md shadow ring-1 ring-[#f5c84c]/30 object-cover" />
+          className="w-6 h-6 rounded-md shadow ring-1 ring-[#efe6d6]/15 object-cover" />
       ))}
       {extra.length > 0 && (
         <span className="text-[10px] font-semibold cinema-muted" title={extra.map((p) => p.name).join(", ")}>+{extra.length}</span>
@@ -115,7 +115,7 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
     <li className="cinema-card pr-3 py-2.5">
       <div className="flex items-start gap-2">
         <div className="flex-1 min-w-0">
-          <p className="text-[15px] font-semibold leading-snug break-words text-[#f8efe0]">
+          <p className="cinema-font-marquee text-[17px] leading-snug break-words text-[#efe6d6]">
             {item.title}
             {item.year && <span className="font-normal cinema-muted"> ({item.year})</span>}
           </p>
@@ -130,7 +130,7 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
           </div>
         </div>
         <button onClick={() => setOpen((o) => !o)} title={open ? "Close details" : "Edit details"}
-          className="p-1 rounded cinema-muted hover:text-[#f5c84c] shrink-0">
+          className="p-1 rounded cinema-muted hover:text-[#c9a96a] shrink-0">
           {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
       </div>
@@ -155,13 +155,13 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
           </button>
         ))}
         <button onClick={() => onDelete(item.id)} title="Delete"
-          className="ml-auto p-1 rounded cinema-muted hover:text-[#ff6b7d] transition-colors">
+          className="ml-auto p-1 rounded cinema-muted hover:text-[#d9a093] transition-colors">
           <Trash2 size={13} />
         </button>
       </div>
 
       {open && (
-        <div className="mt-3 space-y-2 border-t border-[#f5c84c]/20 pt-3">
+        <div className="mt-3 space-y-2 border-t border-[#c9a96a]/20 pt-3">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title"
             className="w-full cinema-input px-2.5 py-1.5 text-sm" />
           <input value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder={streaming ? "Extra note on where to watch (optional)" : "Where to watch (Netflix, Max, theater…)"}
@@ -171,12 +171,12 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
           <div className="flex justify-end gap-2">
             {streaming && (
               <button onClick={() => onRedetect(item.id)} disabled={detecting} title="Search again for where this streams"
-                className="mr-auto flex items-center gap-1 whitespace-nowrap text-xs cinema-muted px-2 py-1.5 hover:text-[#f5c84c] disabled:opacity-50">
+                className="mr-auto flex items-center gap-1 whitespace-nowrap text-xs cinema-muted px-2 py-1.5 hover:text-[#c9a96a] disabled:opacity-50">
                 <RefreshCw size={12} className={cn(detecting && "animate-spin")} /> Re-detect
               </button>
             )}
             <button onClick={() => { setTitle(item.title); setPlatform(item.platform ?? ""); setNotes(item.notes ?? ""); setOpen(false); }}
-              className="text-xs cinema-muted px-3 py-1.5 hover:text-[#f8efe0]">Cancel</button>
+              className="text-xs cinema-muted px-3 py-1.5 hover:text-[#efe6d6]">Cancel</button>
             <button onClick={saveDetails} disabled={!title.trim()} className="cinema-btn-gold rounded-lg font-semibold text-xs px-3 py-1.5 disabled:opacity-50">Save</button>
           </div>
         </div>
@@ -211,13 +211,12 @@ function StatusColumn({ status, type, items, detecting, streaming, onAdd, onUpda
 
   return (
     <section className="cinema-panel p-4 flex flex-col">
-      <div className="flex items-center gap-3 mb-3">
-        <span className="text-2xl leading-none" aria-hidden="true">{status.emoji}</span>
+      <div className="flex items-end gap-3 pb-3 mb-4 border-b border-[#c9a96a]/20">
         <div className="min-w-0">
-          <p className="cinema-font-display text-[11px] uppercase" style={{ color: STATUS_ACCENT[status.key] }}>{status.kicker}</p>
-          <h2 className="cinema-font-display text-xl uppercase leading-none text-[#f8efe0]">{status.label}</h2>
+          <p className="cinema-smallcaps" style={{ color: STATUS_ACCENT[status.key] }}>{status.kicker}</p>
+          <h2 className="cinema-font-marquee italic text-2xl leading-tight text-[#efe6d6] mt-1">{status.label}</h2>
         </div>
-        <span className="cinema-ticket ml-auto text-xs font-bold px-3 py-1">{items.length}</span>
+        <span className="cinema-count ml-auto tabular-nums">{String(items.length).padStart(2, "0")}</span>
       </div>
 
       <form onSubmit={submit} className="flex gap-1.5 mb-3">
@@ -402,29 +401,29 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
 
   return (
     <div className="cinema">
-      {/* ── Marquee hero ── */}
-      <div className="cinema-curtain px-4 sm:px-8 pt-9 pb-8">
-        <Kernel size={22} className="cinema-kernel left-[6%] top-12" />
-        <Kernel size={16} className="cinema-kernel left-[16%] bottom-6" style={{ animationDelay: "-2s" }} />
-        <Kernel size={18} className="cinema-kernel right-[30%] top-10 hidden sm:block" style={{ animationDelay: "-4s" }} />
-        <div className="relative max-w-3xl mx-auto flex items-center gap-4 sm:gap-6">
-          <div className="cinema-sign flex-1 px-4 sm:px-6 py-3">
-            <div className="cinema-bulbs" />
-            <div className="text-center py-2">
-              <p className="cinema-font-display text-xs sm:text-sm uppercase cinema-gold">Tonight&apos;s feature</p>
-              <h1 className="cinema-font-marquee cinema-glow text-3xl sm:text-5xl text-[#ffe7a3] leading-tight">Movies &amp; TV</h1>
-              <p className="cinema-font-display text-[11px] sm:text-xs uppercase cinema-muted mt-1">
-                {counts.watching} now showing · {counts.want} coming soon · {counts.watched} seen
-              </p>
-            </div>
-            <div className="cinema-bulbs alt" />
+      {/* ── Hero ── */}
+      <div className="cinema-hero px-5 sm:px-10 pt-10 pb-8 text-center overflow-hidden">
+        <Sunburst className="absolute left-1/2 -translate-x-1/2 bottom-0 w-[640px] max-w-none text-[#c9a96a] opacity-[0.16] pointer-events-none" />
+        <div className="relative">
+          <PopcornLine size={34} className="mx-auto text-[#c9a96a]" />
+          <p className="cinema-smallcaps cinema-gold mt-3">The Screening Room</p>
+          <h1 className="cinema-font-marquee text-4xl sm:text-6xl font-light text-[#efe6d6] mt-2 tracking-tight">
+            Movies <span className="italic text-[#dcc394]">&amp;</span> Television
+          </h1>
+          <div className="flex items-center justify-center gap-3 mt-4 text-[#c9a96a]">
+            <span className="cinema-rule w-16 sm:w-24" />
+            <Diamond />
+            <span className="cinema-rule w-16 sm:w-24" />
           </div>
-          <PopcornBucket size={110} className="shrink-0 hidden sm:block drop-shadow-[0_8px_20px_rgba(0,0,0,0.5)] -rotate-6" />
-          <PopcornBucket size={64} className="shrink-0 sm:hidden drop-shadow-[0_6px_14px_rgba(0,0,0,0.5)] -rotate-6" />
+          <p className="cinema-smallcaps cinema-muted mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1">
+            <span className="whitespace-nowrap">{counts.watching} now showing</span>
+            <span className="whitespace-nowrap">{counts.want} coming soon</span>
+            <span className="whitespace-nowrap">{counts.watched} seen</span>
+          </p>
         </div>
       </div>
 
-      <div className="px-3 sm:px-6 pb-6 pt-5">
+      <div className="px-3 sm:px-8 pb-8 pt-6">
         {!streaming && (
           <div className="mb-4 rounded-lg cinema-chip px-4 py-2.5 text-xs">
             Streaming logos are off: this deployment doesn&apos;t have a <code className="font-mono">TMDB_API_KEY</code>.
@@ -434,18 +433,18 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
 
         {/* Toolbar: TV / Movies toggle + search */}
         <div className="flex items-center gap-3 mb-4 flex-wrap">
-          <div className="flex rounded-xl overflow-hidden cinema-chip p-1 gap-1">
+          <div className="flex rounded-full overflow-hidden cinema-chip p-1 gap-1">
             {(["tv", "movie"] as const).map((t) => {
               const { plural, icon: Icon } = TYPE_LABEL[t];
               const count = items.filter((i) => i.type === t).length;
               const active = type === t;
               return (
                 <button key={t} onClick={() => setType(t)}
-                  className={cn("flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-semibold transition-colors",
-                    active ? "cinema-chip-active" : "text-[#f8efe0] hover:bg-[#f8efe0]/10")}>
+                  className={cn("flex items-center gap-2 px-4 py-1.5 rounded-full text-sm transition-colors",
+                    active ? "cinema-chip-active" : "text-[#efe6d6] hover:text-[#dcc394]")}>
                   <Icon size={15} />
-                  <span className="cinema-font-display text-base uppercase">{plural}</span>
-                  <span className={cn("text-[11px] px-1.5 rounded-full", active ? "bg-black/15" : "bg-[#f8efe0]/10")}>{count}</span>
+                  <span className="cinema-font-marquee text-[15px]">{plural}</span>
+                  <span className={cn("text-[11px] px-1.5 rounded-full", active ? "bg-[#c9a96a]/20" : "bg-[#efe6d6]/10")}>{count}</span>
                 </button>
               );
             })}
@@ -473,7 +472,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
 
         {(platforms.length > 0 || notStreamingCount > 0) && (
           <div className="flex items-center gap-1.5 mb-5 flex-wrap" aria-label="Filter by streaming platform">
-            <span className="cinema-font-display text-xs uppercase cinema-muted mr-1">Streaming on</span>
+            <span className="cinema-smallcaps cinema-muted mr-2">Streaming on</span>
             <button onClick={() => setPlatform(null)}
               className={cn("px-3 py-1.5 rounded-full text-xs font-medium", !activePlatform ? "cinema-chip-active" : "cinema-chip")}>
               All
@@ -486,7 +485,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
                   {p.logo
                     // eslint-disable-next-line @next/next/no-img-element
                     ? <img src={p.logo} alt="" className="w-5 h-5 rounded-full object-cover" />
-                    : <span className="w-5 h-5 rounded-full bg-[#f5c84c]/20 flex items-center justify-center text-[10px] font-bold">{p.name[0]}</span>}
+                    : <span className="w-5 h-5 rounded-full bg-[#c9a96a]/15 flex items-center justify-center text-[10px] font-bold">{p.name[0]}</span>}
                   {p.name}
                   <span className="text-[10px] opacity-75">{p.count}</span>
                 </button>
