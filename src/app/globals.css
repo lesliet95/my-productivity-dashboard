@@ -157,6 +157,9 @@ body {
 /* ── Movies & TV: classic cinema theme (scoped to .cinema) ──────────────── */
 
 .cinema {
+  /* Never let wide content (chip rows, add boxes) stretch the page past a phone screen. */
+  contain: inline-size;
+  min-width: 0;
   --c-bg: #0f0e0d;
   --c-panel: #161412;
   --c-card: #1c1916;

@@ -519,11 +519,11 @@ function LibraryView({ items, total, type, streaming, filtering, onAdd, onOpen }
 }) {
   return (
     <section className="cinema-panel p-4 sm:p-6">
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-3 pb-4 mb-5 border-b border-[#c9a96a]/20">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-2 sm:gap-y-3 pb-4 mb-5 border-b border-[#c9a96a]/20">
         <div>
-          <p className="cinema-smallcaps" style={{ color: STATUS_ACCENT.watched }}>Credits rolled</p>
-          <h2 className="cinema-font-marquee italic text-3xl leading-tight text-[#efe6d6] mt-1">The Library</h2>
-          <p className="text-xs cinema-muted mt-1">
+          <p className="hidden sm:block cinema-smallcaps" style={{ color: STATUS_ACCENT.watched }}>Credits rolled</p>
+          <h2 className="hidden sm:block cinema-font-marquee italic text-3xl leading-tight text-[#efe6d6] mt-1">The Library</h2>
+          <p className="text-xs cinema-muted sm:mt-1">
             {filtering ? `${items.length} of ${total} ${(type === "tv" ? "TV shows" : "movies")}` : `${total} ${(type === "tv" ? "TV shows" : "movies")} watched`}
           </p>
         </div>
@@ -633,7 +633,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
   const visible = ofType.filter((i) => {
     const names = platformNames(i);
     if (activeService && !names.some((n) => activeService.match.test(n))) return false;
-    if (spotlightOnly && !inLibrary && !i.spotlight) return false;
+    if (spotlightOnly && !i.spotlight) return false;
     return !q || i.title.toLowerCase().includes(q) || names.some((n) => n.toLowerCase().includes(q));
   });
   const byStatus = (s: WatchStatus) => sortItems(visible.filter((i) => i.status === s), s, s === "watched" ? libSort : sort);
@@ -758,7 +758,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
 
         {/* View switch: what's on now vs. the Library of everything watched.
             The Library tab also takes a dragged card to mark it watched. */}
-        <div className="flex justify-center gap-8 sm:gap-12 mb-6 border-b border-[#c9a96a]/20" role="tablist" aria-label="View">
+        <div className="grid grid-cols-2 sm:flex sm:justify-center sm:gap-12 mb-5 sm:mb-6 border-b border-[#c9a96a]/20" role="tablist" aria-label="View">
           {([
             { key: "now", label: "Now & Next", icon: Clapperboard, count: counts.watching + counts.want },
             { key: "library", label: "The Library", icon: LibraryIcon, count: counts.watched },
@@ -770,12 +770,12 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
                 onDragOver={(e) => { if (dropTarget) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setLibDropOver(true); } }}
                 onDragLeave={() => setLibDropOver(false)}
                 onDrop={(e) => { e.preventDefault(); setLibDropOver(false); if (dropTarget) handleMove(dragging!.id, "watched"); setDraggingId(null); }}
-                className={cn("flex items-center gap-2 pb-3 pt-1 px-2 border-b-2 -mb-px transition-colors",
+                className={cn("flex items-center justify-center gap-2 pb-3 pt-1 px-2 border-b-2 -mb-px transition-colors whitespace-nowrap",
                   active ? "border-[#c9a96a] text-[#efe6d6]" : "border-transparent cinema-muted hover:text-[#dcc394]",
                   dropTarget && "rounded-t-lg border-dashed !border-[#c9a96a]/60 text-[#dcc394]",
                   dropTarget && libDropOver && "bg-[#c9a96a]/10")}>
-                <v.icon size={16} className={cn(active && "text-[#c9a96a]")} />
-                <span className="cinema-font-marquee italic text-xl sm:text-2xl leading-none">
+                <v.icon size={16} className={cn("shrink-0", active && "text-[#c9a96a]")} />
+                <span className="cinema-font-marquee italic text-lg sm:text-2xl leading-none">
                   {dropTarget ? "Drop to mark watched" : v.label}
                 </span>
                 <span className="text-[11px] text-[#c9a96a] not-italic">{v.count}</span>
@@ -803,12 +803,12 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
             })}
           </div>
 
-          {!inLibrary && <button onClick={() => setSpotlightOnly((v) => !v)} aria-pressed={spotlightOnly}
+          <button onClick={() => setSpotlightOnly((v) => !v)} aria-pressed={spotlightOnly}
             title="Show only titles you've spotlighted"
             className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium sm:order-last", spotlightOnly ? "cinema-chip-active" : "cinema-chip")}>
             <Bookmark size={13} className={cn(spotlightOnly && "fill-[#c9a96a]")} /> Spotlight
             <span className="text-[10px] opacity-75">{ofType.filter((i) => i.spotlight).length}</span>
-          </button>}
+          </button>
 
           <label className="flex items-center gap-1.5 pl-3 pr-2 py-2 rounded-lg text-xs cinema-chip cursor-pointer sm:order-last">
             <ArrowUpDown size={13} className="cinema-muted" />
@@ -824,14 +824,14 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
             <ChevronDown size={12} className="cinema-muted pointer-events-none" />
           </label>
 
+
           {streaming && (
             <button onClick={handleRefreshAll} disabled={detecting.size > 0}
               title="Check every title again for where it streams now"
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cinema-chip disabled:opacity-50 sm:order-last">
-              <RefreshCw size={13} className={cn(detecting.size > 0 && "animate-spin")} /> Update platforms
+              <RefreshCw size={13} className={cn(detecting.size > 0 && "animate-spin")} /> <span className="hidden sm:inline">Update platforms</span><span className="sr-only sm:hidden">Update platforms</span>
             </button>
           )}
-
           <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-xs sm:ml-auto">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 cinema-muted" />
             <input value={inLibrary ? libQuery : query} onChange={(e) => (inLibrary ? setLibQuery : setQuery)(e.target.value)}
@@ -900,7 +900,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
 
         {inLibrary && (
           <LibraryView items={byStatus("watched")} total={counts.watched} type={type} streaming={streaming}
-            filtering={!!q || !!activeService} onAdd={handleAdd} onOpen={setOpenId} />
+            filtering={!!q || !!activeService || spotlightOnly} onAdd={handleAdd} onOpen={setOpenId} />
         )}
       </div>
 
