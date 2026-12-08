@@ -54,7 +54,17 @@ function sortItems(items: WatchItem[], status: WatchStatus, sort: SortKey) {
   });
 }
 
-const NOT_STREAMING = "__not_streaming__";
+/** The services shown in the filter bar. TMDB variants ("… with Ads", "Premium", etc.) map onto these. */
+const FILTER_SERVICES: { name: string; match: RegExp }[] = [
+  { name: "Netflix",     match: /netflix/i },
+  { name: "Prime Video", match: /amazon prime|prime video/i },
+  { name: "HBO Max",     match: /\bhbo\b|^max\b|\bmax amazon channel/i },
+  { name: "Disney+",     match: /disney/i },
+  { name: "Hulu",        match: /hulu/i },
+  { name: "Paramount+",  match: /paramount/i },
+  { name: "Peacock",     match: /peacock/i },
+  { name: "Apple TV+",   match: /apple tv/i },
+];
 
 /** Streaming services for a title: auto-detected ones plus the manual "where to watch" note. */
 function platformNames(i: WatchItem): string[] {
@@ -424,7 +434,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
   const [items, setItems] = useState<WatchItem[]>(initialData.items);
   const [type, setType] = useState<WatchType>("tv");
   const [query, setQuery] = useState("");
-  const [platform, setPlatform] = useState<string | null>(null); // provider name, or NOT_STREAMING
+  const [platform, setPlatform] = useState<string | null>(null); // FILTER_SERVICES name
   const [sort, setSort] = useState<SortKey>("recent");
   const [mobileTab, setMobileTab] = useState<WatchStatus>("watching");
   const [detecting, setDetecting] = useState<Set<string>>(new Set());
@@ -472,27 +482,19 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
 
   useEffect(() => () => clearTimeout(undoTimer.current), []);
 
-  // Platforms used by this type's titles, most common first.
+  // Filter bar: a fixed set of services, with counts and a logo taken from any matching title.
   const ofType = items.filter((i) => i.type === type);
-  const platformMap = new Map<string, { name: string; logo?: string; count: number }>();
-  for (const i of ofType) {
-    for (const name of platformNames(i)) {
-      const logo = i.providers?.find((p) => p.name === name)?.logo;
-      const entry = platformMap.get(name) ?? { name, logo, count: 0 };
-      entry.count += 1;
-      entry.logo ??= logo;
-      platformMap.set(name, entry);
-    }
-  }
-  const platforms = Array.from(platformMap.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  const notStreamingCount = ofType.filter((i) => i.providersCheckedAt && platformNames(i).length === 0).length;
-  const activePlatform = platform && (platform === NOT_STREAMING ? notStreamingCount > 0 : platformMap.has(platform)) ? platform : null;
+  const services = FILTER_SERVICES.map((svc) => {
+    const matching = ofType.filter((i) => platformNames(i).some((n) => svc.match.test(n)));
+    const logo = ofType.flatMap((i) => i.providers ?? []).find((p) => svc.match.test(p.name))?.logo;
+    return { ...svc, count: matching.length, logo };
+  });
+  const activeService = services.find((s) => s.name === platform) ?? null;
 
   const q = query.trim().toLowerCase();
   const visible = ofType.filter((i) => {
     const names = platformNames(i);
-    if (activePlatform === NOT_STREAMING && (names.length || !i.providersCheckedAt)) return false;
-    if (activePlatform && activePlatform !== NOT_STREAMING && !names.includes(activePlatform)) return false;
+    if (activeService && !names.some((n) => activeService.match.test(n))) return false;
     return !q || i.title.toLowerCase().includes(q) || names.some((n) => n.toLowerCase().includes(q));
   });
   const byStatus = (s: WatchStatus) => sortItems(visible.filter((i) => i.status === s), s, sort);
@@ -662,35 +664,28 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
           </div>
         </div>
 
-        {(platforms.length > 0 || notStreamingCount > 0) && (
-          <div className="flex items-center gap-1.5 mb-5 overflow-x-auto sm:flex-wrap pb-1 -mx-1 px-1" aria-label="Filter by streaming platform">
-            <span className="cinema-smallcaps cinema-muted mr-2 shrink-0">Streaming on</span>
-            <button onClick={() => setPlatform(null)}
-              className={cn("px-3 py-1.5 rounded-full text-xs font-medium shrink-0", !activePlatform ? "cinema-chip-active" : "cinema-chip")}>
-              All
-            </button>
-            {platforms.map((p) => {
-              const active = activePlatform === p.name;
-              return (
-                <button key={p.name} onClick={() => setPlatform(active ? null : p.name)}
-                  className={cn("flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium shrink-0", active ? "cinema-chip-active" : "cinema-chip")}>
-                  {p.logo
-                    // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={p.logo} alt="" className="w-5 h-5 rounded-full object-cover" />
-                    : <span className="w-5 h-5 rounded-full bg-[#c9a96a]/15 flex items-center justify-center text-[10px] font-bold">{p.name[0]}</span>}
-                  {p.name}
-                  <span className="text-[10px] opacity-75">{p.count}</span>
-                </button>
-              );
-            })}
-            {notStreamingCount > 0 && (
-              <button onClick={() => setPlatform(activePlatform === NOT_STREAMING ? null : NOT_STREAMING)}
-                className={cn("px-3 py-1.5 rounded-full text-xs font-medium shrink-0", activePlatform === NOT_STREAMING ? "cinema-chip-active" : "cinema-chip")}>
-                Not on streaming <span className="text-[10px] opacity-75">{notStreamingCount}</span>
+        <div className="flex items-center gap-1.5 mb-5 overflow-x-auto sm:flex-wrap pb-1 -mx-1 px-1" aria-label="Filter by streaming service">
+          <span className="cinema-smallcaps cinema-muted mr-2 shrink-0">Streaming on</span>
+          <button onClick={() => setPlatform(null)}
+            className={cn("px-3 py-1.5 rounded-full text-xs font-medium shrink-0", !activeService ? "cinema-chip-active" : "cinema-chip")}>
+            All
+          </button>
+          {services.map((svc) => {
+            const active = activeService?.name === svc.name;
+            return (
+              <button key={svc.name} onClick={() => setPlatform(active ? null : svc.name)}
+                className={cn("flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium shrink-0",
+                  active ? "cinema-chip-active" : "cinema-chip", !svc.count && !active && "opacity-50")}>
+                {svc.logo
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={svc.logo} alt="" className="w-5 h-5 rounded-full object-cover" />
+                  : <span className="w-5 h-5 rounded-full bg-[#c9a96a]/15 flex items-center justify-center text-[10px] font-bold">{svc.name[0]}</span>}
+                {svc.name}
+                <span className="text-[10px] opacity-75">{svc.count}</span>
               </button>
-            )}
-          </div>
-        )}
+            );
+          })}
+        </div>
 
         {/* Phone and tablet: one list at a time */}
         <div className="lg:hidden grid grid-cols-3 mb-4 border-b border-[#c9a96a]/20" role="tablist">
