@@ -9,7 +9,7 @@ import {
 import type { TitleSuggestion } from "@/lib/streaming";
 import {
   Tv, Film, Plus, Trash2, Star, ChevronDown, ChevronUp, Search, X,
-  RefreshCw, Loader2, MoreHorizontal, ArrowRight, Undo2, ArrowUpDown,
+  RefreshCw, Loader2, MoreHorizontal, ArrowRight, Undo2, ArrowUpDown, Ban,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PopcornLine, Sunburst, Diamond } from "@/components/cinema/Popcorn";
@@ -171,10 +171,11 @@ function ProviderLogos({ item, detecting }: { item: WatchItem; detecting: boolea
 
 // ── Card ──────────────────────────────────────────────────────────────────────
 
-function CardMenu({ item, onMove, onDelete }: {
+function CardMenu({ item, onMove, onDelete, onToggleAbandoned }: {
   item: WatchItem;
   onMove: (id: string, status: WatchStatus) => void;
   onDelete: (id: string) => void;
+  onToggleAbandoned: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
@@ -193,6 +194,10 @@ function CardMenu({ item, onMove, onDelete }: {
             </button>
           ))}
           <div className="my-1 h-px bg-[#efe6d6]/10" />
+          <button role="menuitem" onClick={() => { setOpen(false); onToggleAbandoned(item.id); }}
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#efe6d6] hover:bg-[#efe6d6]/5 text-left">
+            <Ban size={12} className="text-[#b5aa98]" /> {item.abandoned ? "Remove abandoned tag" : "Tag as abandoned"}
+          </button>
           <button role="menuitem" onClick={() => { setOpen(false); onDelete(item.id); }}
             className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#d9a093] hover:bg-[#efe6d6]/5 text-left">
             <Trash2 size={12} /> Remove
@@ -232,12 +237,18 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
       onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", item.id); onDragStart(item.id); }}
       onDragEnd={onDragEnd}>
       <div className="flex items-start gap-3">
-        {streaming && <Poster src={item.poster} title={item.title} className="w-11 h-16 shrink-0" />}
+        {streaming && <Poster src={item.poster} title={item.title} className={cn("w-11 h-16 shrink-0", item.abandoned && "grayscale opacity-60")} />}
         <div className="flex-1 min-w-0">
-          <p className="cinema-font-marquee text-[17px] leading-snug break-words text-[#efe6d6]">
+          <p className={cn("cinema-font-marquee text-[17px] leading-snug break-words text-[#efe6d6]", item.abandoned && "opacity-60")}>
             {item.title}
             {item.year && <span className="cinema-muted"> ({item.year})</span>}
           </p>
+          {item.abandoned && (
+            <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full border border-[#d9a093]/40 text-[#d9a093] cinema-smallcaps !text-[9px] !tracking-[0.18em]"
+              title={item.abandonedAt ? `Abandoned ${new Date(item.abandonedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : "Abandoned"}>
+              <Ban size={9} /> Abandoned
+            </span>
+          )}
           <div className="flex items-center gap-2 mt-1 flex-wrap">
             {streaming && <ProviderLogos item={item} detecting={detecting} />}
             {item.platform && <span className="text-[11px] px-2 py-0.5 rounded-full cinema-chip">{item.platform}</span>}
@@ -259,7 +270,10 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
             className="p-1.5 rounded-md cinema-muted hover:text-[#dcc394] hover:bg-[#efe6d6]/5">
             {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
-          <CardMenu item={item} onMove={onMove} onDelete={onDelete} />
+          <CardMenu item={item} onMove={onMove} onDelete={onDelete}
+            onToggleAbandoned={(id) => onUpdate(id, item.abandoned
+              ? { abandoned: false, abandonedAt: undefined }
+              : { abandoned: true, abandonedAt: new Date().toISOString() }, item.abandoned ? "Abandoned tag removed" : "Tagged as abandoned")} />
         </div>
       </div>
 

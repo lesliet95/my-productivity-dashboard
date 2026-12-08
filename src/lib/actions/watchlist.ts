@@ -14,6 +14,8 @@ export interface WatchItem {
   addedAt: string;
   finishedAt?: string;
   rating?: number; // 1–5
+  abandoned?: boolean; // gave up on it partway
+  abandonedAt?: string;
   notes?: string;
   platform?: string;
   // Auto-detected streaming info (TMDB)
