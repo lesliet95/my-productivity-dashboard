@@ -7,7 +7,7 @@ import { useSession } from "next-auth/react";
 import {
   CheckSquare, FileText, Target, LayoutDashboard, Share2, LayoutGrid,
   ListChecks, CalendarDays, CalendarPlus, CreditCard, Heart, Sparkles,
-  Music, MoreHorizontal, X,
+  Music, MoreHorizontal, X, Clapperboard,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +20,7 @@ const ownerLinks = [
   { href: "/notes",       label: "Notes",              icon: FileText },
   { href: "/goals",       label: "Goals",              icon: Target },
   { href: "/bucket-list", label: "Bucket List",        icon: ListChecks },
+  { href: "/watchlist",   label: "Movies & TV",        icon: Clapperboard },
   { href: "/social",      label: "Social Media",       icon: Share2 },
   { href: "/cards",       label: "Card Benefits",      icon: CreditCard },
   { href: "/wedding",     label: "Wedding",            icon: Heart },
