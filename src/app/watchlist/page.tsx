@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { getWatchlist } from "@/lib/actions/watchlist";
+import { streamingEnabled } from "@/lib/streaming";
 import WatchTracker from "@/components/WatchTracker";
 
 export default async function WatchlistPage() {
@@ -12,7 +13,7 @@ export default async function WatchlistPage() {
         <h1 className="text-2xl font-bold text-gray-900">Movies &amp; TV</h1>
         <p className="text-sm text-gray-700 mt-1">What you&apos;re watching, what you&apos;ve finished, and what&apos;s next.</p>
       </div>
-      <WatchTracker initialData={data} />
+      <WatchTracker initialData={data} streaming={streamingEnabled()} />
     </div>
   );
 }

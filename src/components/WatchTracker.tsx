@@ -3,11 +3,12 @@
 import { useState, useTransition } from "react";
 import { useToast } from "@/components/ToastProvider";
 import {
-  addWatchItem, updateWatchItem, deleteWatchItem,
+  addWatchItem, updateWatchItem, deleteWatchItem, refreshStreaming,
   type WatchItem, type WatchlistData, type WatchStatus, type WatchType,
 } from "@/lib/actions/watchlist";
 import {
   Tv, Film, Plus, Trash2, Play, Check, Bookmark, Star, Minus, ChevronDown, ChevronUp, Search, X,
+  RefreshCw, Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -73,10 +74,43 @@ function Stepper({ label, value, onChange }: { label: string; value: number; onC
   );
 }
 
+// ── Streaming platform logos ──────────────────────────────────────────────────
+
+function ProviderLogos({ item, detecting }: { item: WatchItem; detecting: boolean }) {
+  if (detecting) {
+    return (
+      <span className="flex items-center gap-1 text-xs text-gray-700">
+        <Loader2 size={11} className="animate-spin" /> Finding where to watch…
+      </span>
+    );
+  }
+  const providers = item.providers ?? [];
+  if (!providers.length) {
+    return item.providersCheckedAt ? <span className="text-xs text-gray-700 italic">Not on streaming</span> : null;
+  }
+  const shown = providers.slice(0, 3);
+  const extra = providers.slice(3);
+  return (
+    <span className="flex items-center gap-1">
+      {shown.map((p) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={p.name} src={p.logo} alt={p.name} title={p.name}
+          className="w-5 h-5 rounded-md shadow-sm ring-1 ring-black/10 object-cover" />
+      ))}
+      {extra.length > 0 && (
+        <span className="text-[10px] font-semibold text-gray-700" title={extra.map((p) => p.name).join(", ")}>+{extra.length}</span>
+      )}
+    </span>
+  );
+}
+
 // ── Item card ─────────────────────────────────────────────────────────────────
 
-function WatchCard({ item, onUpdate, onMove, onDelete }: {
+function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onRedetect }: {
   item: WatchItem;
+  detecting: boolean;
+  streaming: boolean;
+  onRedetect: (id: string) => void;
   onUpdate: (id: string, patch: Partial<WatchItem>, msg?: string) => void;
   onMove: (id: string, status: WatchStatus) => void;
   onDelete: (id: string) => void;
@@ -99,8 +133,12 @@ function WatchCard({ item, onUpdate, onMove, onDelete }: {
     <li className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 shadow-sm">
       <div className="flex items-start gap-2">
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-gray-900 leading-snug break-words">{item.title}</p>
+          <p className="text-sm font-semibold text-gray-900 leading-snug break-words">
+            {item.title}
+            {item.year && <span className="font-normal text-gray-700"> ({item.year})</span>}
+          </p>
           <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+            {streaming && <ProviderLogos item={item} detecting={detecting} />}
             {item.platform && <span className="badge-pewter">{item.platform}</span>}
             {item.type === "tv" && item.status === "watching" && item.season && (
               <span className="text-xs text-gray-700">S{item.season} · E{item.episode ?? 1}</span>
@@ -155,11 +193,17 @@ function WatchCard({ item, onUpdate, onMove, onDelete }: {
         <div className="mt-3 space-y-2 border-t border-gray-200 pt-3">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title"
             className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300" />
-          <input value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder="Where to watch (Netflix, Max, theater…)"
+          <input value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder={streaming ? "Extra note on where to watch (optional)" : "Where to watch (Netflix, Max, theater…)"}
             className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300" />
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" rows={2}
             className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-y" />
           <div className="flex justify-end gap-2">
+            {streaming && (
+              <button onClick={() => onRedetect(item.id)} disabled={detecting} title="Search again for where this streams"
+                className="mr-auto flex items-center gap-1 text-xs text-gray-700 px-2 py-1.5 hover:text-gray-900 disabled:opacity-50">
+                <RefreshCw size={12} className={cn(detecting && "animate-spin")} /> Re-detect platform
+              </button>
+            )}
             <button onClick={() => { setTitle(item.title); setPlatform(item.platform ?? ""); setNotes(item.notes ?? ""); setOpen(false); }}
               className="text-xs text-gray-700 px-3 py-1.5 hover:text-gray-900">Cancel</button>
             <button onClick={saveDetails} disabled={!title.trim()} className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50">Save</button>
@@ -172,10 +216,13 @@ function WatchCard({ item, onUpdate, onMove, onDelete }: {
 
 // ── Column ────────────────────────────────────────────────────────────────────
 
-function StatusColumn({ status, type, items, onAdd, onUpdate, onMove, onDelete }: {
+function StatusColumn({ status, type, items, detecting, streaming, onAdd, onUpdate, onMove, onDelete, onRedetect }: {
   status: (typeof STATUSES)[number];
   type: WatchType;
   items: WatchItem[];
+  detecting: Set<string>;
+  streaming: boolean;
+  onRedetect: (id: string) => void;
   onAdd: (title: string, status: WatchStatus) => void;
   onUpdate: (id: string, patch: Partial<WatchItem>, msg?: string) => void;
   onMove: (id: string, status: WatchStatus) => void;
@@ -217,7 +264,8 @@ function StatusColumn({ status, type, items, onAdd, onUpdate, onMove, onDelete }
       ) : (
         <ul className="space-y-2">
           {items.map((item) => (
-            <WatchCard key={item.id} item={item} onUpdate={onUpdate} onMove={onMove} onDelete={onDelete} />
+            <WatchCard key={item.id} item={item} detecting={detecting.has(item.id)} streaming={streaming}
+              onUpdate={onUpdate} onMove={onMove} onDelete={onDelete} onRedetect={onRedetect} />
           ))}
         </ul>
       )}
@@ -227,12 +275,45 @@ function StatusColumn({ status, type, items, onAdd, onUpdate, onMove, onDelete }
 
 // ── Root ──────────────────────────────────────────────────────────────────────
 
-export default function WatchTracker({ initialData }: { initialData: WatchlistData }) {
+const STREAMING_FIELDS = ["tmdbId", "year", "providers", "providersCheckedAt"] as const;
+
+function streamingPatch(item: WatchItem): Partial<WatchItem> {
+  const patch: Partial<WatchItem> = {};
+  for (const k of STREAMING_FIELDS) (patch as Record<string, unknown>)[k] = item[k];
+  return patch;
+}
+
+export default function WatchTracker({ initialData, streaming }: { initialData: WatchlistData; streaming: boolean }) {
   const [items, setItems] = useState<WatchItem[]>(initialData.items);
   const [type, setType] = useState<WatchType>("tv");
   const [query, setQuery] = useState("");
+  const [detecting, setDetecting] = useState<Set<string>>(new Set());
   const [, startTransition] = useTransition();
   const { toast } = useToast();
+
+  function markDetecting(ids: string[], on: boolean) {
+    setDetecting((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+      return next;
+    });
+  }
+
+  function applyStreaming(updated: WatchItem[]) {
+    const byId = new Map(updated.map((u) => [u.id, u]));
+    setItems((prev) => prev.map((i) => (byId.has(i.id) ? { ...i, ...streamingPatch(byId.get(i.id)!) } : i)));
+  }
+
+  async function runDetection(ids: string[], work: () => Promise<WatchItem[]>) {
+    markDetecting(ids, true);
+    try {
+      applyStreaming(await work());
+    } catch {
+      toast("Couldn't look up streaming platforms", "error");
+    } finally {
+      markDetecting(ids, false);
+    }
+  }
 
   const q = query.trim().toLowerCase();
   const visible = items.filter((i) => i.type === type && (!q || i.title.toLowerCase().includes(q) || (i.platform ?? "").toLowerCase().includes(q)));
@@ -246,7 +327,11 @@ export default function WatchTracker({ initialData }: { initialData: WatchlistDa
     };
     setItems((prev) => [...prev, item]);
     toast(`Added “${title}” ✓`);
-    startTransition(() => addWatchItem(item));
+    if (streaming) {
+      runDetection([item.id], async () => [await addWatchItem(item)]);
+    } else {
+      startTransition(() => { addWatchItem(item); });
+    }
   }
 
   function handleUpdate(id: string, patch: Partial<WatchItem>, msg?: string) {
@@ -265,6 +350,29 @@ export default function WatchTracker({ initialData }: { initialData: WatchlistDa
     };
     const label = STATUSES.find((s) => s.key === status)!.label;
     handleUpdate(id, patch, `Moved to ${label} ✓`);
+  }
+
+  function handleRedetect(id: string) {
+    runDetection([id], () => refreshStreaming({ ids: [id], research: true }));
+  }
+
+  function handleSaveDetails(id: string, patch: Partial<WatchItem>, msg?: string) {
+    const before = items.find((i) => i.id === id);
+    const titleChanged = !!patch.title && before && patch.title !== before.title;
+    if (!titleChanged || !streaming) return handleUpdate(id, patch, msg);
+    setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+    if (msg) toast(msg);
+    // Save the new title first, then search for the renamed title.
+    runDetection([id], async () => {
+      await updateWatchItem(id, patch);
+      return refreshStreaming({ ids: [id], research: true });
+    });
+  }
+
+  function handleRefreshAll() {
+    const ids = items.filter((i) => i.type === type).map((i) => i.id);
+    if (!ids.length) return;
+    runDetection(ids, () => refreshStreaming({ type }));
   }
 
   function handleDelete(id: string) {
@@ -294,6 +402,14 @@ export default function WatchTracker({ initialData }: { initialData: WatchlistDa
           })}
         </div>
 
+        {streaming && (
+          <button onClick={handleRefreshAll} disabled={detecting.size > 0}
+            title="Check every title again for where it streams now"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white border border-gray-200 text-gray-800 hover:bg-gray-100 disabled:opacity-50 sm:order-last">
+            <RefreshCw size={13} className={cn(detecting.size > 0 && "animate-spin")} /> Update platforms
+          </button>
+        )}
+
         <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-xs sm:ml-auto">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-700" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search titles…"
@@ -310,7 +426,8 @@ export default function WatchTracker({ initialData }: { initialData: WatchlistDa
         {STATUSES.map((s) => (
           <StatusColumn key={s.key} status={s} type={type}
             items={sortItems(visible.filter((i) => i.status === s.key), s.key)}
-            onAdd={handleAdd} onUpdate={handleUpdate} onMove={handleMove} onDelete={handleDelete} />
+            detecting={detecting} streaming={streaming}
+            onAdd={handleAdd} onUpdate={handleSaveDetails} onMove={handleMove} onDelete={handleDelete} onRedetect={handleRedetect} />
         ))}
       </div>
     </div>
