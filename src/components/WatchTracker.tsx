@@ -9,7 +9,7 @@ import {
 import type { TitleSuggestion } from "@/lib/streaming";
 import {
   Tv, Film, Plus, Trash2, Star, ChevronDown, ChevronUp, Search, X,
-  RefreshCw, Loader2, MoreHorizontal, ArrowRight, Undo2, ArrowUpDown, Ban, Bookmark,
+  RefreshCw, Loader2, MoreHorizontal, ArrowRight, Undo2, ArrowUpDown, Ban, Bookmark, Library as LibraryIcon, Clapperboard,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PopcornLine, Sunburst, Diamond } from "@/components/cinema/Popcorn";
@@ -459,6 +459,106 @@ function StatusColumn({ status, type, items, detecting, streaming, dragging, onA
   );
 }
 
+// ── Library (everything watched) ──────────────────────────────────────────────
+
+function LibraryTile({ item, onOpen }: { item: WatchItem; onOpen: () => void }) {
+  const logo = item.providers?.[0];
+  const finished = item.finishedAt
+    ? new Date(item.finishedAt).toLocaleDateString("en-US", { month: "short", year: "numeric" })
+    : null;
+  return (
+    <li>
+      <button onClick={onOpen} title={`${item.title}: open details`}
+        className="group block w-full text-left focus:outline-none">
+        <div className={cn("relative rounded-[4px] transition-transform duration-200 group-hover:-translate-y-0.5 group-focus-visible:ring-2 group-focus-visible:ring-[#c9a96a]",
+          item.spotlight && "ring-1 ring-[#c9a96a] shadow-[0_0_18px_rgba(201,169,106,0.25)]")}>
+          <Poster src={item.poster} title={item.title}
+            className={cn("w-full aspect-[2/3]", item.abandoned && "grayscale opacity-55")} />
+          {logo && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logo.logo} alt={logo.name} title={logo.name} draggable={false}
+              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md ring-1 ring-black/40 shadow-md object-cover" />
+          )}
+          {item.spotlight && (
+            <span className="absolute top-1.5 left-1.5 w-6 h-6 rounded-md bg-[#13110f]/80 flex items-center justify-center" title="Spotlight">
+              <Bookmark size={12} className="fill-[#c9a96a] text-[#c9a96a]" />
+            </span>
+          )}
+          {item.abandoned && (
+            <span className="absolute bottom-1.5 left-1.5 right-1.5 text-center rounded bg-[#13110f]/85 text-[#d9a093] cinema-smallcaps !text-[8px] !tracking-[0.18em] py-0.5">
+              Abandoned
+            </span>
+          )}
+        </div>
+        <p className="cinema-font-marquee text-[15px] leading-tight text-[#efe6d6] mt-2 line-clamp-2 group-hover:text-[#dcc394]">{item.title}</p>
+        <p className="text-[11px] cinema-muted mt-0.5">
+          {[item.year, finished && `seen ${finished}`].filter(Boolean).join(" · ")}
+        </p>
+        {item.rating ? (
+          <div className="flex gap-0.5 mt-1" aria-label={`${item.rating} stars`}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <Star key={n} size={10} className={cn(item.rating! >= n ? "fill-[#c9a96a] text-[#c9a96a]" : "text-[#b5aa98]/30")} />
+            ))}
+          </div>
+        ) : (
+          <p className="text-[10px] cinema-muted italic mt-1">Not rated</p>
+        )}
+      </button>
+    </li>
+  );
+}
+
+function LibraryView({ items, total, type, streaming, filtering, onAdd, onOpen }: {
+  items: WatchItem[];
+  total: number;
+  type: WatchType;
+  streaming: boolean;
+  filtering: boolean;
+  onAdd: (title: string, status: WatchStatus, pick?: TitleSuggestion) => void;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <section className="cinema-panel p-4 sm:p-6">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3 pb-4 mb-5 border-b border-[#c9a96a]/20">
+        <div>
+          <p className="cinema-smallcaps" style={{ color: STATUS_ACCENT.watched }}>Credits rolled</p>
+          <h2 className="cinema-font-marquee italic text-3xl leading-tight text-[#efe6d6] mt-1">The Library</h2>
+          <p className="text-xs cinema-muted mt-1">
+            {filtering ? `${items.length} of ${total} ${(type === "tv" ? "TV shows" : "movies")}` : `${total} ${(type === "tv" ? "TV shows" : "movies")} watched`}
+          </p>
+        </div>
+        <div className="w-full sm:w-72 sm:ml-auto">
+          <AddTitle type={type} status="watched" streaming={streaming} onAdd={onAdd} />
+        </div>
+      </div>
+      {items.length === 0 ? (
+        <p className="text-sm cinema-muted text-center py-12 italic">
+          {filtering ? "Nothing in the library matches." : "Nothing finished yet. Titles you mark as watched are kept here."}
+        </p>
+      ) : (
+        <ul className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-x-4 gap-y-6">
+          {items.map((item) => <LibraryTile key={item.id} item={item} onOpen={() => onOpen(item.id)} />)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function DetailsDialog({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const ref = useDismiss(true, onClose);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div ref={ref} className="cinema-panel w-full max-w-md p-4 shadow-2xl shadow-black/60">
+        <div className="flex items-center justify-between mb-3">
+          <p className="cinema-smallcaps cinema-gold">From the library</p>
+          <button onClick={onClose} className="p-1 rounded-md cinema-muted hover:text-[#efe6d6]" title="Close"><X size={15} /></button>
+        </div>
+        <ul>{children}</ul>
+      </div>
+    </div>
+  );
+}
+
 // ── Root ──────────────────────────────────────────────────────────────────────
 
 export default function WatchTracker({ initialData, streaming }: { initialData: WatchlistData; streaming: boolean }) {
@@ -469,6 +569,12 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
   const [sort, setSort] = useState<SortKey>("recent");
   const [spotlightOnly, setSpotlightOnly] = useState(false);
   const [mobileTab, setMobileTab] = useState<WatchStatus>("watching");
+  const [view, setView] = useState<"now" | "library">("now");
+  const [libQuery, setLibQuery] = useState(""); // the Library keeps its own search and sort
+  const [libSort, setLibSort] = useState<SortKey>("recent");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [libDropOver, setLibDropOver] = useState(false);
+  const inLibrary = view === "library";
   const [detecting, setDetecting] = useState<Set<string>>(new Set());
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [undo, setUndo] = useState<WatchItem | null>(null);
@@ -523,14 +629,15 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
   });
   const activeService = services.find((s) => s.name === platform) ?? null;
 
-  const q = query.trim().toLowerCase();
+  const q = (inLibrary ? libQuery : query).trim().toLowerCase();
   const visible = ofType.filter((i) => {
     const names = platformNames(i);
     if (activeService && !names.some((n) => activeService.match.test(n))) return false;
-    if (spotlightOnly && !i.spotlight) return false;
+    if (spotlightOnly && !inLibrary && !i.spotlight) return false;
     return !q || i.title.toLowerCase().includes(q) || names.some((n) => n.toLowerCase().includes(q));
   });
-  const byStatus = (s: WatchStatus) => sortItems(visible.filter((i) => i.status === s), s, sort);
+  const byStatus = (s: WatchStatus) => sortItems(visible.filter((i) => i.status === s), s, s === "watched" ? libSort : sort);
+  const NOW_STATUSES = STATUSES.filter((s) => s.key !== "watched");
 
   function handleAdd(title: string, status: WatchStatus, pick?: TitleSuggestion) {
     const now = new Date().toISOString();
@@ -561,7 +668,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
       status,
       finishedAt: status === "watched" ? new Date().toISOString() : undefined,
     };
-    const label = STATUSES.find((s) => s.key === status)!.label;
+    const label = status === "watched" ? "your Library" : STATUSES.find((s) => s.key === status)!.label;
     handleUpdate(id, patch, `Moved to ${label} ✓`);
   }
 
@@ -609,6 +716,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
   }
 
   const dragging = draggingId ? items.find((i) => i.id === draggingId) ?? null : null;
+  const openItem = openId ? items.find((i) => i.id === openId) ?? null : null;
 
   const counts = {
     watching: ofType.filter((i) => i.status === "watching").length,
@@ -635,7 +743,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
           <p className="cinema-smallcaps cinema-muted mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1">
             <span className="whitespace-nowrap">{counts.watching} now showing</span>
             <span className="whitespace-nowrap">{counts.want} coming soon</span>
-            <span className="whitespace-nowrap">{counts.watched} seen</span>
+            <span className="whitespace-nowrap">{counts.watched} in the library</span>
           </p>
         </div>
       </div>
@@ -647,6 +755,34 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
             Add it in Vercel (Settings → Environment Variables, Production checked), then redeploy.
           </div>
         )}
+
+        {/* View switch: what's on now vs. the Library of everything watched.
+            The Library tab also takes a dragged card to mark it watched. */}
+        <div className="flex justify-center gap-8 sm:gap-12 mb-6 border-b border-[#c9a96a]/20" role="tablist" aria-label="View">
+          {([
+            { key: "now", label: "Now & Next", icon: Clapperboard, count: counts.watching + counts.want },
+            { key: "library", label: "The Library", icon: LibraryIcon, count: counts.watched },
+          ] as const).map((v) => {
+            const active = view === v.key;
+            const dropTarget = v.key === "library" && !!dragging && dragging.status !== "watched";
+            return (
+              <button key={v.key} role="tab" aria-selected={active} onClick={() => setView(v.key)}
+                onDragOver={(e) => { if (dropTarget) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setLibDropOver(true); } }}
+                onDragLeave={() => setLibDropOver(false)}
+                onDrop={(e) => { e.preventDefault(); setLibDropOver(false); if (dropTarget) handleMove(dragging!.id, "watched"); setDraggingId(null); }}
+                className={cn("flex items-center gap-2 pb-3 pt-1 px-2 border-b-2 -mb-px transition-colors",
+                  active ? "border-[#c9a96a] text-[#efe6d6]" : "border-transparent cinema-muted hover:text-[#dcc394]",
+                  dropTarget && "rounded-t-lg border-dashed !border-[#c9a96a]/60 text-[#dcc394]",
+                  dropTarget && libDropOver && "bg-[#c9a96a]/10")}>
+                <v.icon size={16} className={cn(active && "text-[#c9a96a]")} />
+                <span className="cinema-font-marquee italic text-xl sm:text-2xl leading-none">
+                  {dropTarget ? "Drop to mark watched" : v.label}
+                </span>
+                <span className="text-[11px] text-[#c9a96a] not-italic">{v.count}</span>
+              </button>
+            );
+          })}
+        </div>
 
         {/* Toolbar: TV / Movies toggle, sort, refresh, search */}
         <div className="flex items-center gap-2 sm:gap-3 mb-4 flex-wrap">
@@ -667,19 +803,23 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
             })}
           </div>
 
-          <button onClick={() => setSpotlightOnly((v) => !v)} aria-pressed={spotlightOnly}
+          {!inLibrary && <button onClick={() => setSpotlightOnly((v) => !v)} aria-pressed={spotlightOnly}
             title="Show only titles you've spotlighted"
             className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium sm:order-last", spotlightOnly ? "cinema-chip-active" : "cinema-chip")}>
             <Bookmark size={13} className={cn(spotlightOnly && "fill-[#c9a96a]")} /> Spotlight
             <span className="text-[10px] opacity-75">{ofType.filter((i) => i.spotlight).length}</span>
-          </button>
+          </button>}
 
           <label className="flex items-center gap-1.5 pl-3 pr-2 py-2 rounded-lg text-xs cinema-chip cursor-pointer sm:order-last">
             <ArrowUpDown size={13} className="cinema-muted" />
             <span className="sr-only">Sort by</span>
-            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}
+            <select value={inLibrary ? libSort : sort} onChange={(e) => (inLibrary ? setLibSort : setSort)(e.target.value as SortKey)}
               className="bg-transparent text-[#efe6d6] text-xs pr-1 focus:outline-none cursor-pointer appearance-none">
-              {SORTS.map((s) => <option key={s.key} value={s.key} className="bg-[#1c1916]">{s.label}</option>)}
+              {SORTS.map((s) => (
+                <option key={s.key} value={s.key} className="bg-[#1c1916]">
+                  {inLibrary && s.key === "recent" ? "Recently finished" : s.label}
+                </option>
+              ))}
             </select>
             <ChevronDown size={12} className="cinema-muted pointer-events-none" />
           </label>
@@ -694,10 +834,11 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
 
           <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-xs sm:ml-auto">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 cinema-muted" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search titles or platforms…"
+            <input value={inLibrary ? libQuery : query} onChange={(e) => (inLibrary ? setLibQuery : setQuery)(e.target.value)}
+              placeholder={inLibrary ? "Search your library…" : "Search titles or platforms…"}
               className="w-full cinema-input pl-8 pr-7 py-2 text-sm" />
-            {query && (
-              <button onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 cinema-muted" title="Clear search">
+            {(inLibrary ? libQuery : query) && (
+              <button onClick={() => (inLibrary ? setLibQuery : setQuery)("")} className="absolute right-2 top-1/2 -translate-y-1/2 cinema-muted" title="Clear search">
                 <X size={13} />
               </button>
             )}
@@ -728,8 +869,9 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
         </div>
 
         {/* Phone and tablet: one list at a time */}
-        <div className="lg:hidden grid grid-cols-3 mb-4 border-b border-[#c9a96a]/20" role="tablist">
-          {STATUSES.map((s) => {
+        {!inLibrary && <>
+        <div className="lg:hidden grid grid-cols-2 mb-4 border-b border-[#c9a96a]/20" role="tablist">
+          {NOW_STATUSES.map((s) => {
             const active = mobileTab === s.key;
             return (
               <button key={s.key} role="tab" aria-selected={active} onClick={() => setMobileTab(s.key)}
@@ -744,8 +886,8 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
           })}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-          {STATUSES.map((s) => (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          {NOW_STATUSES.map((s) => (
             <div key={s.key} className={cn(mobileTab !== s.key && "hidden lg:block")}>
               <StatusColumn status={s} type={type} items={byStatus(s.key)}
                 detecting={detecting} streaming={streaming} dragging={dragging}
@@ -754,7 +896,22 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
             </div>
           ))}
         </div>
+        </>}
+
+        {inLibrary && (
+          <LibraryView items={byStatus("watched")} total={counts.watched} type={type} streaming={streaming}
+            filtering={!!q || !!activeService} onAdd={handleAdd} onOpen={setOpenId} />
+        )}
       </div>
+
+      {openItem && (
+        <DetailsDialog onClose={() => setOpenId(null)}>
+          <WatchCard item={openItem} detecting={detecting.has(openItem.id)} streaming={streaming}
+            onUpdate={handleSaveDetails} onMove={(id, st) => { handleMove(id, st); setOpenId(null); }}
+            onDelete={(id) => { handleDelete(id); setOpenId(null); }} onRedetect={handleRedetect}
+            onDragStart={() => {}} onDragEnd={() => {}} />
+        </DetailsDialog>
+      )}
 
       {/* Undo bar */}
       {undo && (
