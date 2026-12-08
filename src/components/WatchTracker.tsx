@@ -9,7 +9,7 @@ import {
 import type { TitleSuggestion } from "@/lib/streaming";
 import {
   Tv, Film, Plus, Trash2, Star, ChevronDown, ChevronUp, Search, X,
-  RefreshCw, Loader2, MoreHorizontal, ArrowRight, Undo2, ArrowUpDown, Ban,
+  RefreshCw, Loader2, MoreHorizontal, ArrowRight, Undo2, ArrowUpDown, Ban, Bookmark,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PopcornLine, Sunburst, Diamond } from "@/components/cinema/Popcorn";
@@ -47,6 +47,7 @@ function sortItems(items: WatchItem[], status: WatchStatus, sort: SortKey) {
       ? (b.finishedAt ?? b.addedAt).localeCompare(a.finishedAt ?? a.addedAt)
       : b.addedAt.localeCompare(a.addedAt);
   return [...items].sort((a, b) => {
+    if (!!a.spotlight !== !!b.spotlight) return a.spotlight ? -1 : 1; // spotlighted titles first
     if (sort === "title") return a.title.localeCompare(b.title);
     if (sort === "rating") return (b.rating ?? 0) - (a.rating ?? 0) || recent(a, b);
     if (sort === "year") return (b.year ?? "").localeCompare(a.year ?? "") || recent(a, b);
@@ -171,7 +172,8 @@ function ProviderLogos({ item, detecting }: { item: WatchItem; detecting: boolea
 
 // ── Card ──────────────────────────────────────────────────────────────────────
 
-function CardMenu({ item, onMove, onDelete, onToggleAbandoned }: {
+function CardMenu({ item, onMove, onDelete, onToggleAbandoned, onToggleSpotlight }: {
+  onToggleSpotlight: (id: string) => void;
   item: WatchItem;
   onMove: (id: string, status: WatchStatus) => void;
   onDelete: (id: string) => void;
@@ -194,6 +196,10 @@ function CardMenu({ item, onMove, onDelete, onToggleAbandoned }: {
             </button>
           ))}
           <div className="my-1 h-px bg-[#efe6d6]/10" />
+          <button role="menuitem" onClick={() => { setOpen(false); onToggleSpotlight(item.id); }}
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#efe6d6] hover:bg-[#efe6d6]/5 text-left">
+            <Bookmark size={12} className="text-[#c9a96a]" /> {item.spotlight ? "Remove from spotlight" : "Add to spotlight"}
+          </button>
           <button role="menuitem" onClick={() => { setOpen(false); onToggleAbandoned(item.id); }}
             className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#efe6d6] hover:bg-[#efe6d6]/5 text-left">
             <Ban size={12} className="text-[#b5aa98]" /> {item.abandoned ? "Remove abandoned tag" : "Tag as abandoned"}
@@ -232,7 +238,7 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
   }
 
   return (
-    <li className={cn("cinema-card pr-2 py-2.5", !open && "lg:cursor-grab lg:active:cursor-grabbing")}
+    <li className={cn("cinema-card pr-2 py-2.5", item.spotlight && "is-spotlight", !open && "lg:cursor-grab lg:active:cursor-grabbing")}
       draggable={!open}
       onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", item.id); onDragStart(item.id); }}
       onDragEnd={onDragEnd}>
@@ -243,6 +249,11 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
             {item.title}
             {item.year && <span className="cinema-muted"> ({item.year})</span>}
           </p>
+          {item.spotlight && (
+            <span className="inline-flex items-center gap-1 mt-1 mr-1.5 px-2 py-0.5 rounded-full bg-[#c9a96a]/15 border border-[#c9a96a]/50 text-[#dcc394] cinema-smallcaps !text-[9px] !tracking-[0.18em]">
+              <Bookmark size={9} className="fill-[#c9a96a]" /> Spotlight
+            </span>
+          )}
           {item.abandoned && (
             <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full border border-[#d9a093]/40 text-[#d9a093] cinema-smallcaps !text-[9px] !tracking-[0.18em]"
               title={item.abandonedAt ? `Abandoned ${new Date(item.abandonedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : "Abandoned"}>
@@ -266,11 +277,17 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
           {item.notes && !open && <p className="text-xs cinema-muted mt-1.5 whitespace-pre-wrap">{item.notes}</p>}
         </div>
         <div className="flex items-center shrink-0 -mt-0.5">
+          <button onClick={() => onUpdate(item.id, { spotlight: !item.spotlight }, item.spotlight ? "Removed from spotlight" : "Added to spotlight ✓")}
+            title={item.spotlight ? "Remove from spotlight" : "Spotlight — mark as especially interested"} aria-pressed={!!item.spotlight}
+            className={cn("p-1.5 rounded-md transition-colors", item.spotlight ? "text-[#dcc394]" : "cinema-muted hover:text-[#dcc394] hover:bg-[#efe6d6]/5")}>
+            <Bookmark size={15} className={cn(item.spotlight && "fill-[#c9a96a]")} />
+          </button>
           <button onClick={() => setOpen((o) => !o)} title={open ? "Close details" : "Edit details"}
             className="p-1.5 rounded-md cinema-muted hover:text-[#dcc394] hover:bg-[#efe6d6]/5">
             {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
           <CardMenu item={item} onMove={onMove} onDelete={onDelete}
+            onToggleSpotlight={(id) => onUpdate(id, { spotlight: !item.spotlight }, item.spotlight ? "Removed from spotlight" : "Added to spotlight ✓")}
             onToggleAbandoned={(id) => onUpdate(id, item.abandoned
               ? { abandoned: false, abandonedAt: undefined }
               : { abandoned: true, abandonedAt: new Date().toISOString() }, item.abandoned ? "Abandoned tag removed" : "Tagged as abandoned")} />
@@ -450,6 +467,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState<string | null>(null); // FILTER_SERVICES name
   const [sort, setSort] = useState<SortKey>("recent");
+  const [spotlightOnly, setSpotlightOnly] = useState(false);
   const [mobileTab, setMobileTab] = useState<WatchStatus>("watching");
   const [detecting, setDetecting] = useState<Set<string>>(new Set());
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -509,6 +527,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
   const visible = ofType.filter((i) => {
     const names = platformNames(i);
     if (activeService && !names.some((n) => activeService.match.test(n))) return false;
+    if (spotlightOnly && !i.spotlight) return false;
     return !q || i.title.toLowerCase().includes(q) || names.some((n) => n.toLowerCase().includes(q));
   });
   const byStatus = (s: WatchStatus) => sortItems(visible.filter((i) => i.status === s), s, sort);
@@ -647,6 +666,13 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
               );
             })}
           </div>
+
+          <button onClick={() => setSpotlightOnly((v) => !v)} aria-pressed={spotlightOnly}
+            title="Show only titles you've spotlighted"
+            className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium sm:order-last", spotlightOnly ? "cinema-chip-active" : "cinema-chip")}>
+            <Bookmark size={13} className={cn(spotlightOnly && "fill-[#c9a96a]")} /> Spotlight
+            <span className="text-[10px] opacity-75">{ofType.filter((i) => i.spotlight).length}</span>
+          </button>
 
           <label className="flex items-center gap-1.5 pl-3 pr-2 py-2 rounded-lg text-xs cinema-chip cursor-pointer sm:order-last">
             <ArrowUpDown size={13} className="cinema-muted" />
