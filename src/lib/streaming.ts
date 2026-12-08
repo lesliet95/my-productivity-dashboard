@@ -16,29 +16,50 @@ const REGION = process.env.TMDB_REGION || "US";
 type TmdbProvider = { provider_id: number; provider_name: string; logo_path: string; display_priority?: number };
 type TmdbRegion = { flatrate?: TmdbProvider[]; free?: TmdbProvider[]; ads?: TmdbProvider[] };
 
+export class TmdbError extends Error {}
+
+function apiKey(): string {
+  // Tolerate stray whitespace or quotes pasted into the Vercel env var.
+  return (process.env.TMDB_API_KEY ?? "").trim().replace(/^["']+|["']+$/g, "").trim();
+}
+
 export function streamingEnabled(): boolean {
-  return !!process.env.TMDB_API_KEY;
+  return apiKey().length > 0;
 }
 
 async function tmdb<T>(path: string, params: Record<string, string> = {}): Promise<T | null> {
-  const key = process.env.TMDB_API_KEY;
-  if (!key) return null;
-  // Accept either a v4 "API Read Access Token" (long JWT) or a v3 "API Key".
-  const isToken = key.length > 60;
-  const url = new URL(API + path);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  if (!isToken) url.searchParams.set("api_key", key);
-  try {
-    const res = await fetch(url, {
-      headers: isToken ? { Authorization: `Bearer ${key}`, accept: "application/json" } : { accept: "application/json" },
+  const key = apiKey();
+  if (!key) throw new TmdbError("TMDB_API_KEY isn't set on this deployment.");
+  // Accept either a v4 "API Read Access Token" (a long JWT starting with eyJ) or a v3 "API Key".
+  const looksLikeToken = key.startsWith("eyJ") || key.length > 60;
+  const attempt = async (asToken: boolean) => {
+    const url = new URL(API + path);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    if (!asToken) url.searchParams.set("api_key", key);
+    return fetch(url, {
+      headers: asToken ? { Authorization: `Bearer ${key}`, accept: "application/json" } : { accept: "application/json" },
       cache: "no-store",
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
+  };
+  let res: Response;
+  try {
+    res = await attempt(looksLikeToken);
+    if (res.status === 401) res = await attempt(!looksLikeToken);
+  } catch (e) {
+    console.error("[tmdb] request failed", path, e);
+    throw new TmdbError("Couldn't reach TMDB.");
   }
+  if (res.status === 401) {
+    console.error("[tmdb] 401 unauthorized", path, await res.text().catch(() => ""));
+    throw new TmdbError("TMDB rejected the API key. Check TMDB_API_KEY in Vercel.");
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    console.error("[tmdb] HTTP", res.status, path);
+    throw new TmdbError(`TMDB returned an error (${res.status}).`);
+  }
+  return (await res.json()) as T;
 }
 
 /** Find a title on TMDB and return where it streams (subscription, free or with ads) in REGION. */

@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/ToastProvider";
 import {
   addWatchItem, updateWatchItem, deleteWatchItem, refreshStreaming,
-  type WatchItem, type WatchlistData, type WatchStatus, type WatchType,
+  type WatchItem, type WatchlistData, type WatchStatus, type WatchType, type StreamingResult,
 } from "@/lib/actions/watchlist";
 import {
   Tv, Film, Plus, Trash2, Play, Check, Bookmark, Star, Minus, ChevronDown, ChevronUp, Search, X,
@@ -304,16 +304,28 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
     setItems((prev) => prev.map((i) => (byId.has(i.id) ? { ...i, ...streamingPatch(byId.get(i.id)!) } : i)));
   }
 
-  async function runDetection(ids: string[], work: () => Promise<WatchItem[]>) {
+  async function runDetection(ids: string[], work: () => Promise<StreamingResult>) {
     markDetecting(ids, true);
     try {
-      applyStreaming(await work());
+      const res = await work();
+      applyStreaming(res.items);
+      if (res.error) toast(res.error, "error");
     } catch {
       toast("Couldn't look up streaming platforms", "error");
     } finally {
       markDetecting(ids, false);
     }
   }
+
+  // Fill in platforms for titles that were added before streaming lookup was set up.
+  const backfilled = useRef(false);
+  useEffect(() => {
+    if (!streaming || backfilled.current) return;
+    backfilled.current = true;
+    const ids = initialData.items.filter((i) => !i.providersCheckedAt).map((i) => i.id);
+    if (ids.length) runDetection(ids, () => refreshStreaming({ ids }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streaming]);
 
   const q = query.trim().toLowerCase();
   const visible = items.filter((i) => i.type === type && (!q || i.title.toLowerCase().includes(q) || (i.platform ?? "").toLowerCase().includes(q)));
@@ -328,7 +340,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
     setItems((prev) => [...prev, item]);
     toast(`Added “${title}” ✓`);
     if (streaming) {
-      runDetection([item.id], async () => [await addWatchItem(item)]);
+      runDetection([item.id], () => addWatchItem(item));
     } else {
       startTransition(() => { addWatchItem(item); });
     }
@@ -383,6 +395,13 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
 
   return (
     <div>
+      {!streaming && (
+        <div className="mb-4 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-xs text-gray-700">
+          Streaming logos are off: this deployment doesn&apos;t have a <code className="font-mono">TMDB_API_KEY</code>.
+          Add it in Vercel (Settings → Environment Variables, Production checked), then redeploy.
+        </div>
+      )}
+
       {/* Toolbar: TV / Movies toggle + search */}
       <div className="flex items-center gap-3 mb-5 flex-wrap">
         <div className="flex rounded-xl overflow-hidden border border-gray-200 bg-white">
