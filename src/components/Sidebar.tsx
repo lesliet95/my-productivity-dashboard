@@ -32,6 +32,7 @@ const partnerLinks = [
   { href: "/events",       label: "Events",           icon: CalendarPlus },
   { href: "/tasks",        label: "Tasks",            icon: CheckSquare },
   { href: "/wedding",      label: "Wedding",          icon: Heart },
+  { href: "/watchlist",    label: "Movies & TV",      icon: Clapperboard },
   { href: "/music-lovers", label: "Music Lovers Hub", icon: Music },
 ];
 
@@ -47,6 +48,7 @@ const partnerMobileLinks = [
   { href: "/events",       label: "Events",  icon: CalendarPlus },
   { href: "/tasks",        label: "Tasks",   icon: CheckSquare },
   { href: "/wedding",      label: "Wedding", icon: Heart },
+  { href: "/watchlist",    label: "Movies",  icon: Clapperboard },
   { href: "/music-lovers", label: "Music",   icon: Music },
 ];
 
