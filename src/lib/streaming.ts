@@ -20,7 +20,13 @@ export class TmdbError extends Error {}
 
 function apiKey(): string {
   // Tolerate stray whitespace or quotes pasted into the Vercel env var.
-  return (process.env.TMDB_API_KEY ?? "").trim().replace(/^["']+|["']+$/g, "").trim();
+  // Also drop a pasted "Bearer " prefix or "TMDB_API_KEY=" and any spaces/line breaks (real keys have none).
+  return (process.env.TMDB_API_KEY ?? "")
+    .trim()
+    .replace(/^TMDB_API_KEY\s*=\s*/i, "")
+    .replace(/^["']+|["']+$/g, "")
+    .replace(/^bearer\s+/i, "")
+    .replace(/\s+/g, "");
 }
 
 export function streamingEnabled(): boolean {
@@ -52,7 +58,11 @@ async function tmdb<T>(path: string, params: Record<string, string> = {}): Promi
   }
   if (res.status === 401) {
     console.error("[tmdb] 401 unauthorized", path, await res.text().catch(() => ""));
-    throw new TmdbError("TMDB rejected the API key. Check TMDB_API_KEY in Vercel.");
+    // Describe the key's shape (never its value) so a wrong paste is easy to spot.
+    const shape = looksLikeToken
+      ? `a ${key.length}-character read access token`
+      : `a ${key.length}-character API key (a v3 key is 32 letters and numbers)`;
+    throw new TmdbError(`TMDB rejected the API key. Vercel has ${shape}. Check TMDB_API_KEY in Vercel.`);
   }
   if (res.status === 404) return null;
   if (!res.ok) {
