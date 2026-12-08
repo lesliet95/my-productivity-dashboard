@@ -153,3 +153,86 @@ body {
   from { opacity: 0; transform: translateY(12px) scale(0.96); }
   to   { opacity: 1; transform: translateY(0)    scale(1);    }
 }
+
+/* ── Movies & TV: classic cinema theme (scoped to .cinema) ──────────────── */
+
+.cinema {
+  --c-bg: #0f0e0d;
+  --c-panel: #161412;
+  --c-card: #1c1916;
+  --c-line: rgba(201, 169, 106, 0.22);
+  --c-hair: rgba(239, 230, 214, 0.08);
+  --c-gold: #c9a96a;
+  --c-gold-soft: #dcc394;
+  --c-ivory: #efe6d6;
+  --c-muted: #b5aa98;
+  --c-rose: #c98a7e;
+  position: relative;
+  color: var(--c-ivory);
+  background:
+    radial-gradient(ellipse 70% 45% at 50% 0%, rgba(201, 169, 106, 0.10), transparent 70%),
+    var(--c-bg);
+  border-radius: 1.25rem;
+  box-shadow: 0 24px 60px rgba(15, 14, 13, 0.35);
+  -webkit-font-smoothing: antialiased;
+}
+.cinema-font-marquee { font-family: var(--font-marquee), Georgia, serif; font-variant-numeric: lining-nums; }
+.cinema-font-display { font-family: var(--font-marquee), Georgia, serif; }
+.cinema-smallcaps { font-size: 10.5px; letter-spacing: 0.28em; text-transform: uppercase; font-weight: 500; }
+.cinema-muted { color: var(--c-muted); }
+.cinema-gold { color: var(--c-gold); }
+
+/* Hero */
+.cinema-hero { position: relative; border-bottom: 1px solid var(--c-line); }
+.cinema-frame { position: relative; border: 1px solid var(--c-line); outline: 1px solid var(--c-line); outline-offset: 5px; }
+.cinema-rule { height: 1px; background: linear-gradient(90deg, transparent, var(--c-gold), transparent); opacity: 0.6; }
+
+/* Surfaces */
+.cinema-panel {
+  background: var(--c-panel);
+  border: 1px solid var(--c-hair);
+  border-top: 1px solid var(--c-line);
+  border-radius: 0.9rem;
+}
+.cinema-card {
+  position: relative;
+  background: var(--c-card);
+  border: 1px solid var(--c-hair);
+  border-radius: 0.6rem;
+  padding-left: 1rem;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.cinema-card::before {
+  content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 2px;
+  background: var(--c-gold); opacity: 0.55; border-radius: 2px;
+}
+.cinema-card:hover { border-color: var(--c-line); background: #201c18; }
+.cinema-input {
+  background: transparent;
+  border: 1px solid var(--c-hair);
+  border-bottom-color: var(--c-line);
+  color: var(--c-ivory);
+  border-radius: 0.45rem;
+}
+.cinema-input::placeholder { color: rgba(181, 170, 152, 0.65); }
+.cinema-input:focus { outline: none; border-color: var(--c-gold); }
+.cinema-chip {
+  background: transparent;
+  color: var(--c-ivory);
+  border: 1px solid var(--c-hair);
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+.cinema-chip:hover { border-color: var(--c-line); color: var(--c-gold-soft); }
+.cinema-chip-active, .cinema-chip-active:hover {
+  background: rgba(201, 169, 106, 0.14); color: var(--c-gold-soft); border-color: var(--c-gold);
+}
+.cinema-btn {
+  background: transparent; color: var(--c-gold);
+  border: 1px solid var(--c-line);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.cinema-btn:hover:not(:disabled) { border-color: var(--c-gold); background: rgba(201, 169, 106, 0.08); }
+.cinema-btn:disabled { opacity: 0.35; }
+.cinema-btn-gold { background: var(--c-gold); color: #15120e; }
+.cinema-btn-gold:hover { background: var(--c-gold-soft); }
+.cinema-count { font-family: var(--font-marquee), Georgia, serif; font-variant-numeric: lining-nums tabular-nums; color: var(--c-gold); font-size: 1.5rem; line-height: 1; }

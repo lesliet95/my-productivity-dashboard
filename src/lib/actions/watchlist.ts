@@ -1,7 +1,7 @@
 "use server";
 
 import { getData, setData } from "./userData";
-import { lookupStreaming, streamingEnabled, TmdbError, type StreamingProvider } from "@/lib/streaming";
+import { lookupStreaming, searchTmdb, streamingEnabled, TmdbError, type StreamingProvider, type TitleSuggestion } from "@/lib/streaming";
 
 export type WatchType = "tv" | "movie";
 export type WatchStatus = "watching" | "want" | "watched";
@@ -16,13 +16,13 @@ export interface WatchItem {
   rating?: number; // 1–5
   notes?: string;
   platform?: string;
-  season?: number; // TV progress
-  episode?: number;
   // Auto-detected streaming info (TMDB)
   tmdbId?: number;
   year?: string;
   providers?: StreamingProvider[];
   providersCheckedAt?: string;
+  poster?: string | null; // null = checked, TMDB has none
+  watchLink?: string;
 }
 
 export type WatchlistData = {
@@ -43,11 +43,13 @@ async function withStreaming(item: WatchItem, refresh = false): Promise<WatchIte
   const found = await lookupStreaming(item.title, item.type, refresh ? item.tmdbId : undefined);
   const now = new Date().toISOString();
   // No TMDB match: mark as checked so the card says "Not on streaming" instead of retrying forever.
-  if (!found) return { ...item, providers: [], providersCheckedAt: now };
+  if (!found) return { ...item, providers: [], providersCheckedAt: now, poster: item.poster ?? null };
   return {
     ...item,
     tmdbId: found.tmdbId,
     year: found.year ?? item.year,
+    poster: found.poster,
+    watchLink: found.watchLink,
     providers: found.providers,
     providersCheckedAt: now,
   };
@@ -59,8 +61,10 @@ export async function addWatchItem(item: WatchItem): Promise<StreamingResult> {
   if (!current.items.some((i) => i.id === item.id)) {
     await setData(KEY, { items: [...current.items, item] }, PATH);
   }
-  if (!streamingEnabled()) return { items: [item] };
-  return refreshStreaming({ ids: [item.id], research: true });
+  // Already looked up (e.g. restored with Undo): nothing more to do.
+  if (!streamingEnabled() || item.providersCheckedAt) return { items: [item] };
+  // A suggestion picked from the dropdown carries its TMDB id; otherwise search by title.
+  return refreshStreaming({ ids: [item.id], research: !item.tmdbId });
 }
 
 /**
@@ -95,10 +99,23 @@ export async function refreshStreaming(opts: { ids?: string[]; type?: WatchType;
   const latest = await getWatchlist();
   const merged = latest.items.map((i) => {
     const u = byId.get(i.id);
-    return u ? { ...i, tmdbId: u.tmdbId ?? i.tmdbId, year: u.year, providers: u.providers, providersCheckedAt: u.providersCheckedAt } : i;
+    return u ? {
+      ...i, tmdbId: u.tmdbId ?? i.tmdbId, year: u.year, poster: u.poster, watchLink: u.watchLink,
+      providers: u.providers, providersCheckedAt: u.providersCheckedAt,
+    } : i;
   });
   await setData(KEY, { items: merged }, PATH);
   return { items: merged.filter((i) => byId.has(i.id)), error };
+}
+
+/** Title suggestions for the add box (empty when TMDB isn't configured or fails). */
+export async function suggestTitles(query: string, type: WatchType): Promise<TitleSuggestion[]> {
+  if (!streamingEnabled() || query.trim().length < 2) return [];
+  try {
+    return await searchTmdb(query.trim(), type);
+  } catch {
+    return [];
+  }
 }
 
 export async function updateWatchItem(
