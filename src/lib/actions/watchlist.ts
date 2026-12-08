@@ -14,6 +14,7 @@ export interface WatchItem {
   addedAt: string;
   finishedAt?: string;
   rating?: number; // 1–5
+  spotlight?: boolean; // especially interested — highlighted and listed first
   abandoned?: boolean; // gave up on it partway
   abandonedAt?: string;
   notes?: string;

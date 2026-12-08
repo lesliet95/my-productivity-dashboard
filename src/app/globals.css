@@ -207,6 +207,12 @@ body {
   background: var(--c-gold); opacity: 0.55; border-radius: 2px;
 }
 .cinema-card:hover { border-color: var(--c-line); background: #201c18; }
+.cinema-card.is-spotlight {
+  border-color: rgba(201, 169, 106, 0.55);
+  background: linear-gradient(180deg, rgba(201, 169, 106, 0.10), rgba(201, 169, 106, 0.03)), var(--c-card);
+  box-shadow: 0 0 0 1px rgba(201, 169, 106, 0.12), 0 6px 24px rgba(201, 169, 106, 0.08);
+}
+.cinema-card.is-spotlight::before { opacity: 1; width: 3px; background: var(--c-gold-soft); }
 .cinema-input {
   background: transparent;
   border: 1px solid var(--c-hair);
