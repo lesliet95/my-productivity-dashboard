@@ -3,22 +3,23 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/ToastProvider";
 import {
-  addWatchItem, updateWatchItem, deleteWatchItem, refreshStreaming,
+  addWatchItem, updateWatchItem, deleteWatchItem, refreshStreaming, suggestTitles,
   type WatchItem, type WatchlistData, type WatchStatus, type WatchType, type StreamingResult,
 } from "@/lib/actions/watchlist";
+import type { TitleSuggestion } from "@/lib/streaming";
 import {
-  Tv, Film, Plus, Trash2, Play, Check, Bookmark, Star, ChevronDown, ChevronUp, Search, X,
-  RefreshCw, Loader2,
+  Tv, Film, Plus, Trash2, Star, ChevronDown, ChevronUp, Search, X,
+  RefreshCw, Loader2, MoreHorizontal, ArrowRight, Undo2, ArrowUpDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PopcornLine, Sunburst, Diamond } from "@/components/cinema/Popcorn";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
-const STATUSES: { key: WatchStatus; label: string; kicker: string; empty: string; icon: typeof Play }[] = [
-  { key: "watching", label: "Currently watching", kicker: "Now showing",    empty: "Nothing on the screen tonight.", icon: Play },
-  { key: "want",     label: "Want to watch",      kicker: "Coming soon",    empty: "Add something to look forward to.", icon: Bookmark },
-  { key: "watched",  label: "Watched",            kicker: "Credits rolled", empty: "Nothing finished yet.", icon: Check },
+const STATUSES: { key: WatchStatus; label: string; short: string; kicker: string; empty: string }[] = [
+  { key: "watching", label: "Currently watching", short: "Watching",      kicker: "Now showing",    empty: "Nothing on the screen tonight." },
+  { key: "want",     label: "Want to watch",      short: "Want to watch", kicker: "Coming soon",    empty: "Add something to look forward to." },
+  { key: "watched",  label: "Watched",            short: "Watched",       kicker: "Credits rolled", empty: "Nothing finished yet." },
 ];
 
 const STATUS_ACCENT: Record<WatchStatus, string> = {
@@ -32,14 +33,67 @@ const TYPE_LABEL: Record<WatchType, { plural: string; singular: string; icon: ty
   movie: { plural: "Movies",   singular: "movie", icon: Film },
 };
 
-function sortItems(items: WatchItem[], status: WatchStatus) {
+type SortKey = "recent" | "title" | "rating" | "year";
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: "recent", label: "Recently added" },
+  { key: "title",  label: "Title A–Z" },
+  { key: "rating", label: "Your rating" },
+  { key: "year",   label: "Release year" },
+];
+
+function sortItems(items: WatchItem[], status: WatchStatus, sort: SortKey) {
+  const recent = (a: WatchItem, b: WatchItem) =>
+    status === "watched"
+      ? (b.finishedAt ?? b.addedAt).localeCompare(a.finishedAt ?? a.addedAt)
+      : b.addedAt.localeCompare(a.addedAt);
   return [...items].sort((a, b) => {
-    if (status === "watched") return (b.finishedAt ?? b.addedAt).localeCompare(a.finishedAt ?? a.addedAt);
-    return b.addedAt.localeCompare(a.addedAt);
+    if (sort === "title") return a.title.localeCompare(b.title);
+    if (sort === "rating") return (b.rating ?? 0) - (a.rating ?? 0) || recent(a, b);
+    if (sort === "year") return (b.year ?? "").localeCompare(a.year ?? "") || recent(a, b);
+    return recent(a, b);
   });
 }
 
-// ── Star rating ───────────────────────────────────────────────────────────────
+const NOT_STREAMING = "__not_streaming__";
+
+/** Streaming services for a title: auto-detected ones plus the manual "where to watch" note. */
+function platformNames(i: WatchItem): string[] {
+  const names = (i.providers ?? []).map((p) => p.name);
+  const manual = i.platform?.trim();
+  if (manual && !names.some((n) => n.toLowerCase() === manual.toLowerCase())) names.push(manual);
+  return names;
+}
+
+const STREAMING_FIELDS = ["tmdbId", "year", "poster", "watchLink", "providers", "providersCheckedAt"] as const;
+
+function streamingPatch(item: WatchItem): Partial<WatchItem> {
+  const patch: Partial<WatchItem> = {};
+  for (const k of STREAMING_FIELDS) (patch as Record<string, unknown>)[k] = item[k];
+  return patch;
+}
+
+/** Closes a popover when clicking outside it or pressing Escape. */
+function useDismiss(open: boolean, close: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent | TouchEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) closeRef.current(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("touchstart", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("touchstart", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return ref;
+}
+
+// ── Small pieces ──────────────────────────────────────────────────────────────
 
 function StarRating({ value, onChange }: { value?: number; onChange: (v: number | undefined) => void }) {
   return (
@@ -48,15 +102,26 @@ function StarRating({ value, onChange }: { value?: number; onChange: (v: number 
         <button key={n} type="button" title={`${n} star${n > 1 ? "s" : ""}`}
           onClick={() => onChange(value === n ? undefined : n)}
           className="p-0.5 transition-transform hover:scale-110">
-          <Star size={14}
-            className={cn((value ?? 0) >= n ? "fill-[#c9a96a] text-[#c9a96a]" : "text-[#b5aa98]/35")} />
+          <Star size={14} className={cn((value ?? 0) >= n ? "fill-[#c9a96a] text-[#c9a96a]" : "text-[#b5aa98]/35")} />
         </button>
       ))}
     </div>
   );
 }
 
-// ── Streaming platform logos ──────────────────────────────────────────────────
+function Poster({ src, title, className }: { src?: string | null; title: string; className?: string }) {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt={`${title} poster`} loading="lazy" onError={() => setFailed(true)} draggable={false}
+      className={cn("object-cover rounded-[3px] ring-1 ring-[#efe6d6]/10 shadow-md shadow-black/40", className)} />;
+  }
+  return (
+    <div className={cn("rounded-[3px] border border-[#c9a96a]/20 bg-[#13110f] flex items-center justify-center text-[#c9a96a]/50", className)}>
+      <PopcornLine size={18} />
+    </div>
+  );
+}
 
 function ProviderLogos({ item, detecting }: { item: WatchItem; detecting: boolean }) {
   if (detecting) {
@@ -72,30 +137,72 @@ function ProviderLogos({ item, detecting }: { item: WatchItem; detecting: boolea
   }
   const shown = providers.slice(0, 3);
   const extra = providers.slice(3);
-  return (
-    <span className="flex items-center gap-1">
+  const logos = (
+    <>
       {shown.map((p) => (
         // eslint-disable-next-line @next/next/no-img-element
-        <img key={p.name} src={p.logo} alt={p.name} title={p.name}
+        <img key={p.name} src={p.logo} alt={p.name} title={item.watchLink ? `Watch on ${p.name}` : p.name} draggable={false}
           className="w-6 h-6 rounded-md shadow ring-1 ring-[#efe6d6]/15 object-cover" />
       ))}
       {extra.length > 0 && (
         <span className="text-[10px] font-semibold cinema-muted" title={extra.map((p) => p.name).join(", ")}>+{extra.length}</span>
       )}
-    </span>
+    </>
+  );
+  return item.watchLink ? (
+    <a href={item.watchLink} target="_blank" rel="noopener noreferrer" draggable={false}
+      className="flex items-center gap-1 rounded-md hover:opacity-80 transition-opacity" title="Open where to watch">
+      {logos}
+    </a>
+  ) : (
+    <span className="flex items-center gap-1">{logos}</span>
   );
 }
 
-// ── Item card ─────────────────────────────────────────────────────────────────
+// ── Card ──────────────────────────────────────────────────────────────────────
 
-function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onRedetect }: {
+function CardMenu({ item, onMove, onDelete }: {
+  item: WatchItem;
+  onMove: (id: string, status: WatchStatus) => void;
+  onDelete: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen((o) => !o)} title="Move or remove" aria-haspopup="menu" aria-expanded={open}
+        className={cn("p-1.5 rounded-md cinema-muted hover:text-[#dcc394] hover:bg-[#efe6d6]/5", open && "text-[#dcc394] bg-[#efe6d6]/5")}>
+        <MoreHorizontal size={15} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-full mt-1 z-30 w-52 rounded-lg border border-[#c9a96a]/25 bg-[#1c1916] shadow-xl shadow-black/50 py-1">
+          {STATUSES.filter((s) => s.key !== item.status).map((s) => (
+            <button key={s.key} role="menuitem" onClick={() => { setOpen(false); onMove(item.id, s.key); }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#efe6d6] hover:bg-[#efe6d6]/5 text-left">
+              <ArrowRight size={12} style={{ color: STATUS_ACCENT[s.key] }} /> Move to {s.label}
+            </button>
+          ))}
+          <div className="my-1 h-px bg-[#efe6d6]/10" />
+          <button role="menuitem" onClick={() => { setOpen(false); onDelete(item.id); }}
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs text-[#d9a093] hover:bg-[#efe6d6]/5 text-left">
+            <Trash2 size={12} /> Remove
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onRedetect, onDragStart, onDragEnd }: {
   item: WatchItem;
   detecting: boolean;
   streaming: boolean;
-  onRedetect: (id: string) => void;
   onUpdate: (id: string, patch: Partial<WatchItem>, msg?: string) => void;
   onMove: (id: string, status: WatchStatus) => void;
   onDelete: (id: string) => void;
+  onRedetect: (id: string) => void;
+  onDragStart: (id: string) => void;
+  onDragEnd: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(item.title);
@@ -109,68 +216,55 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
     setOpen(false);
   }
 
-  const moves = STATUSES.filter((s) => s.key !== item.status);
-
   return (
-    <li className="cinema-card pr-3 py-2.5">
-      <div className="flex items-start gap-2">
+    <li className={cn("cinema-card pr-2 py-2.5", !open && "lg:cursor-grab lg:active:cursor-grabbing")}
+      draggable={!open}
+      onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", item.id); onDragStart(item.id); }}
+      onDragEnd={onDragEnd}>
+      <div className="flex items-start gap-3">
+        {streaming && <Poster src={item.poster} title={item.title} className="w-11 h-16 shrink-0" />}
         <div className="flex-1 min-w-0">
           <p className="cinema-font-marquee text-[17px] leading-snug break-words text-[#efe6d6]">
             {item.title}
-            {item.year && <span className="font-normal cinema-muted"> ({item.year})</span>}
+            {item.year && <span className="cinema-muted"> ({item.year})</span>}
           </p>
-          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+          <div className="flex items-center gap-2 mt-1 flex-wrap">
             {streaming && <ProviderLogos item={item} detecting={detecting} />}
             {item.platform && <span className="text-[11px] px-2 py-0.5 rounded-full cinema-chip">{item.platform}</span>}
-            {item.status === "watched" && item.finishedAt && (
-              <span className="text-xs cinema-muted">
-                Finished {new Date(item.finishedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-              </span>
-            )}
           </div>
+          {item.status === "watched" && (
+            <div className="flex items-center gap-2 mt-1 flex-wrap">
+              <StarRating value={item.rating} onChange={(v) => onUpdate(item.id, { rating: v })} />
+              {item.finishedAt && (
+                <span className="text-[11px] cinema-muted">
+                  {new Date(item.finishedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                </span>
+              )}
+            </div>
+          )}
+          {item.notes && !open && <p className="text-xs cinema-muted mt-1.5 whitespace-pre-wrap">{item.notes}</p>}
         </div>
-        <button onClick={() => setOpen((o) => !o)} title={open ? "Close details" : "Edit details"}
-          className="p-1 rounded cinema-muted hover:text-[#c9a96a] shrink-0">
-          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        </button>
-      </div>
-
-      {item.notes && !open && <p className="text-xs cinema-muted mt-1.5 whitespace-pre-wrap">{item.notes}</p>}
-
-      {/* Status-specific controls */}
-      {item.status === "watched" && (
-        <div className="mt-1.5">
-          <StarRating value={item.rating} onChange={(v) => onUpdate(item.id, { rating: v })} />
-        </div>
-      )}
-
-      {/* Move + delete */}
-      <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-        {moves.map(({ key, label, icon: Icon }) => (
-          <button key={key} onClick={() => onMove(item.id, key)}
-            className="flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md cinema-chip">
-            <Icon size={11} style={{ color: STATUS_ACCENT[key] }} />
-            {key === "watched" ? "Mark watched" : key === "watching" ? "Start watching" : "Want to watch"}
-            <span className="sr-only">{label}</span>
+        <div className="flex items-center shrink-0 -mt-0.5">
+          <button onClick={() => setOpen((o) => !o)} title={open ? "Close details" : "Edit details"}
+            className="p-1.5 rounded-md cinema-muted hover:text-[#dcc394] hover:bg-[#efe6d6]/5">
+            {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
-        ))}
-        <button onClick={() => onDelete(item.id)} title="Delete"
-          className="ml-auto p-1 rounded cinema-muted hover:text-[#d9a093] transition-colors">
-          <Trash2 size={13} />
-        </button>
+          <CardMenu item={item} onMove={onMove} onDelete={onDelete} />
+        </div>
       </div>
 
       {open && (
         <div className="mt-3 space-y-2 border-t border-[#c9a96a]/20 pt-3">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title"
             className="w-full cinema-input px-2.5 py-1.5 text-sm" />
-          <input value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder={streaming ? "Extra note on where to watch (optional)" : "Where to watch (Netflix, Max, theater…)"}
+          <input value={platform} onChange={(e) => setPlatform(e.target.value)}
+            placeholder={streaming ? "Extra note on where to watch (optional)" : "Where to watch (Netflix, Max, theater…)"}
             className="w-full cinema-input px-2.5 py-1.5 text-sm" />
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" rows={2}
             className="w-full cinema-input px-2.5 py-1.5 text-sm resize-y" />
           <div className="flex justify-end gap-2">
             {streaming && (
-              <button onClick={() => onRedetect(item.id)} disabled={detecting} title="Search again for where this streams"
+              <button onClick={() => onRedetect(item.id)} disabled={detecting} title="Search again for this title on TMDB"
                 className="mr-auto flex items-center gap-1 whitespace-nowrap text-xs cinema-muted px-2 py-1.5 hover:text-[#c9a96a] disabled:opacity-50">
                 <RefreshCw size={12} className={cn(detecting && "animate-spin")} /> Re-detect
               </button>
@@ -185,49 +279,129 @@ function WatchCard({ item, detecting, streaming, onUpdate, onMove, onDelete, onR
   );
 }
 
+// ── Add box with TMDB suggestions ─────────────────────────────────────────────
+
+function AddTitle({ type, status, streaming, onAdd }: {
+  type: WatchType;
+  status: WatchStatus;
+  streaming: boolean;
+  onAdd: (title: string, status: WatchStatus, pick?: TitleSuggestion) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const [results, setResults] = useState<TitleSuggestion[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(-1);
+  const ref = useDismiss(open, () => setOpen(false));
+  const seq = useRef(0);
+
+  useEffect(() => {
+    const q = draft.trim();
+    if (!streaming || q.length < 2) { seq.current++; setResults([]); setLoading(false); return; }
+    const mine = ++seq.current;
+    setLoading(true);
+    const t = setTimeout(async () => {
+      const found = await suggestTitles(q, type).catch(() => [] as TitleSuggestion[]);
+      if (mine !== seq.current) return; // a newer search is running
+      setResults(found);
+      setHighlight(-1);
+      setLoading(false);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [draft, type, streaming]);
+
+  function add(pick?: TitleSuggestion) {
+    const t = (pick?.title ?? draft).trim();
+    if (!t) return;
+    onAdd(t, status, pick);
+    setDraft("");
+    setResults([]);
+    setOpen(false);
+  }
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "ArrowDown" && results.length) { e.preventDefault(); setOpen(true); setHighlight((h) => (h + 1) % results.length); }
+    else if (e.key === "ArrowUp" && results.length) { e.preventDefault(); setHighlight((h) => (h <= 0 ? results.length - 1 : h - 1)); }
+    else if (e.key === "Escape") setOpen(false);
+  }
+
+  const showList = open && draft.trim().length >= 2 && (loading || results.length > 0);
+
+  return (
+    <div ref={ref} className="relative mb-3">
+      <form onSubmit={(e) => { e.preventDefault(); add(highlight >= 0 ? results[highlight] : undefined); }} className="flex gap-1.5">
+        <input value={draft} onChange={(e) => { setDraft(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={onKeyDown}
+          placeholder={`Add a ${TYPE_LABEL[type].singular}…`} role="combobox" aria-expanded={showList} aria-autocomplete="list"
+          className="flex-1 min-w-0 cinema-input px-2.5 py-1.5 text-sm" />
+        <button type="submit" disabled={!draft.trim()} title="Add" className="px-2.5 rounded-lg cinema-btn">
+          <Plus size={15} />
+        </button>
+      </form>
+      {showList && (
+        <ul role="listbox" className="absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-[#c9a96a]/25 bg-[#1c1916] shadow-xl shadow-black/50 overflow-hidden">
+          {loading && results.length === 0 && (
+            <li className="px-3 py-3 text-xs cinema-muted flex items-center gap-2"><Loader2 size={12} className="animate-spin" /> Searching…</li>
+          )}
+          {results.map((r, i) => (
+            <li key={r.tmdbId} role="option" aria-selected={i === highlight}>
+              <button type="button" onMouseEnter={() => setHighlight(i)} onClick={() => add(r)}
+                className={cn("w-full flex items-center gap-3 px-2.5 py-2 text-left", i === highlight ? "bg-[#efe6d6]/[0.06]" : "")}>
+                <Poster src={r.poster} title={r.title} className="w-8 h-12 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block cinema-font-marquee text-[15px] text-[#efe6d6] truncate">{r.title}</span>
+                  <span className="block text-[11px] cinema-muted">{r.year ?? "Year unknown"}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {results.length > 0 && (
+            <li className="px-3 py-1.5 text-[10px] cinema-muted border-t border-[#efe6d6]/10">
+              Press Enter to add “{draft.trim()}” as typed
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ── Column ────────────────────────────────────────────────────────────────────
 
-function StatusColumn({ status, type, items, detecting, streaming, onAdd, onUpdate, onMove, onDelete, onRedetect }: {
+function StatusColumn({ status, type, items, detecting, streaming, dragging, onAdd, onUpdate, onMove, onDelete, onRedetect, onDragStart, onDragEnd }: {
   status: (typeof STATUSES)[number];
   type: WatchType;
   items: WatchItem[];
   detecting: Set<string>;
   streaming: boolean;
-  onRedetect: (id: string) => void;
-  onAdd: (title: string, status: WatchStatus) => void;
+  dragging: WatchItem | null;
+  onAdd: (title: string, status: WatchStatus, pick?: TitleSuggestion) => void;
   onUpdate: (id: string, patch: Partial<WatchItem>, msg?: string) => void;
   onMove: (id: string, status: WatchStatus) => void;
   onDelete: (id: string) => void;
+  onRedetect: (id: string) => void;
+  onDragStart: (id: string) => void;
+  onDragEnd: () => void;
 }) {
-  const [draft, setDraft] = useState("");
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const t = draft.trim();
-    if (!t) return;
-    onAdd(t, status.key);
-    setDraft("");
-  }
+  const [over, setOver] = useState(false);
+  const canDrop = !!dragging && dragging.status !== status.key;
 
   return (
-    <section className="cinema-panel p-4 flex flex-col">
-      <div className="flex items-end gap-3 pb-3 mb-4 border-b border-[#c9a96a]/20">
+    <section
+      className={cn("cinema-panel p-4 flex flex-col transition-colors", canDrop && "!border-dashed !border-[#c9a96a]/40", over && canDrop && "!bg-[#1d1a16] !border-[#c9a96a]")}
+      onDragOver={(e) => { if (canDrop) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setOver(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={(e) => { e.preventDefault(); setOver(false); if (dragging && canDrop) onMove(dragging.id, status.key); onDragEnd(); }}>
+      <div className="hidden lg:flex items-end gap-3 pb-3 mb-4 border-b border-[#c9a96a]/20">
         <div className="min-w-0">
           <p className="cinema-smallcaps" style={{ color: STATUS_ACCENT[status.key] }}>{status.kicker}</p>
           <h2 className="cinema-font-marquee italic text-2xl leading-tight text-[#efe6d6] mt-1">{status.label}</h2>
         </div>
-        <span className="cinema-count ml-auto tabular-nums">{String(items.length).padStart(2, "0")}</span>
+        <span className="cinema-count ml-auto">{String(items.length).padStart(2, "0")}</span>
       </div>
 
-      <form onSubmit={submit} className="flex gap-1.5 mb-3">
-        <input value={draft} onChange={(e) => setDraft(e.target.value)}
-          placeholder={`Add a ${TYPE_LABEL[type].singular}…`}
-          className="flex-1 min-w-0 cinema-input px-2.5 py-1.5 text-sm" />
-        <button type="submit" disabled={!draft.trim()} title="Add"
-          className="px-2.5 rounded-lg cinema-btn transition-opacity">
-          <Plus size={15} />
-        </button>
-      </form>
+      <AddTitle type={type} status={status.key} streaming={streaming} onAdd={onAdd} />
+
+      {over && canDrop && <p className="text-xs text-[#dcc394] text-center py-2">Drop to move to {status.label}</p>}
 
       {items.length === 0 ? (
         <p className="text-xs cinema-muted text-center py-8 italic">{status.empty}</p>
@@ -235,7 +409,8 @@ function StatusColumn({ status, type, items, detecting, streaming, onAdd, onUpda
         <ul className="space-y-2">
           {items.map((item) => (
             <WatchCard key={item.id} item={item} detecting={detecting.has(item.id)} streaming={streaming}
-              onUpdate={onUpdate} onMove={onMove} onDelete={onDelete} onRedetect={onRedetect} />
+              onUpdate={onUpdate} onMove={onMove} onDelete={onDelete} onRedetect={onRedetect}
+              onDragStart={onDragStart} onDragEnd={onDragEnd} />
           ))}
         </ul>
       )}
@@ -245,30 +420,17 @@ function StatusColumn({ status, type, items, detecting, streaming, onAdd, onUpda
 
 // ── Root ──────────────────────────────────────────────────────────────────────
 
-const NOT_STREAMING = "__not_streaming__";
-
-/** Streaming services for a title: auto-detected ones plus the manual "where to watch" note. */
-function platformNames(i: WatchItem): string[] {
-  const names = (i.providers ?? []).map((p) => p.name);
-  const manual = i.platform?.trim();
-  if (manual && !names.some((n) => n.toLowerCase() === manual.toLowerCase())) names.push(manual);
-  return names;
-}
-
-const STREAMING_FIELDS = ["tmdbId", "year", "providers", "providersCheckedAt"] as const;
-
-function streamingPatch(item: WatchItem): Partial<WatchItem> {
-  const patch: Partial<WatchItem> = {};
-  for (const k of STREAMING_FIELDS) (patch as Record<string, unknown>)[k] = item[k];
-  return patch;
-}
-
 export default function WatchTracker({ initialData, streaming }: { initialData: WatchlistData; streaming: boolean }) {
   const [items, setItems] = useState<WatchItem[]>(initialData.items);
   const [type, setType] = useState<WatchType>("tv");
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState<string | null>(null); // provider name, or NOT_STREAMING
+  const [sort, setSort] = useState<SortKey>("recent");
+  const [mobileTab, setMobileTab] = useState<WatchStatus>("watching");
   const [detecting, setDetecting] = useState<Set<string>>(new Set());
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [undo, setUndo] = useState<WatchItem | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout>>();
   const [, startTransition] = useTransition();
   const { toast } = useToast();
 
@@ -298,15 +460,17 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
     }
   }
 
-  // Fill in platforms for titles that were added before streaming lookup was set up.
+  // Fill in platforms and posters for titles that were added before those lookups existed.
   const backfilled = useRef(false);
   useEffect(() => {
     if (!streaming || backfilled.current) return;
     backfilled.current = true;
-    const ids = initialData.items.filter((i) => !i.providersCheckedAt).map((i) => i.id);
+    const ids = initialData.items.filter((i) => !i.providersCheckedAt || i.poster === undefined).map((i) => i.id);
     if (ids.length) runDetection(ids, () => refreshStreaming({ ids }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streaming]);
+
+  useEffect(() => () => clearTimeout(undoTimer.current), []);
 
   // Platforms used by this type's titles, most common first.
   const ofType = items.filter((i) => i.type === type);
@@ -331,12 +495,14 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
     if (activePlatform && activePlatform !== NOT_STREAMING && !names.includes(activePlatform)) return false;
     return !q || i.title.toLowerCase().includes(q) || names.some((n) => n.toLowerCase().includes(q));
   });
+  const byStatus = (s: WatchStatus) => sortItems(visible.filter((i) => i.status === s), s, sort);
 
-  function handleAdd(title: string, status: WatchStatus) {
+  function handleAdd(title: string, status: WatchStatus, pick?: TitleSuggestion) {
     const now = new Date().toISOString();
     const item: WatchItem = {
       id: crypto.randomUUID(), title, type, status, addedAt: now,
       ...(status === "watched" ? { finishedAt: now } : {}),
+      ...(pick ? { tmdbId: pick.tmdbId, year: pick.year, poster: pick.poster } : {}),
     };
     setItems((prev) => [...prev, item]);
     toast(`Added “${title}” ✓`);
@@ -355,7 +521,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
 
   function handleMove(id: string, status: WatchStatus) {
     const item = items.find((i) => i.id === id);
-    if (!item) return;
+    if (!item || item.status === status) return;
     const patch: Partial<WatchItem> = {
       status,
       finishedAt: status === "watched" ? new Date().toISOString() : undefined,
@@ -388,10 +554,26 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
   }
 
   function handleDelete(id: string) {
+    const item = items.find((i) => i.id === id);
+    if (!item) return;
     setItems((prev) => prev.filter((i) => i.id !== id));
-    toast("Removed", "delete");
     startTransition(() => deleteWatchItem(id));
+    clearTimeout(undoTimer.current);
+    setUndo(item);
+    undoTimer.current = setTimeout(() => setUndo(null), 7000);
   }
+
+  function handleUndo() {
+    if (!undo) return;
+    const item = undo;
+    clearTimeout(undoTimer.current);
+    setUndo(null);
+    setItems((prev) => (prev.some((i) => i.id === item.id) ? prev : [...prev, item]));
+    startTransition(() => { addWatchItem(item); });
+    toast(`Restored “${item.title}”`);
+  }
+
+  const dragging = draggingId ? items.find((i) => i.id === draggingId) ?? null : null;
 
   const counts = {
     watching: ofType.filter((i) => i.status === "watching").length,
@@ -402,7 +584,7 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
   return (
     <div className="cinema">
       {/* ── Hero ── */}
-      <div className="cinema-hero px-5 sm:px-10 pt-10 pb-8 text-center overflow-hidden">
+      <div className="cinema-hero px-5 sm:px-10 pt-10 pb-8 text-center overflow-hidden rounded-t-[1.25rem]">
         <Sunburst className="absolute left-1/2 -translate-x-1/2 bottom-0 w-[640px] max-w-none text-[#c9a96a] opacity-[0.16] pointer-events-none" />
         <div className="relative">
           <PopcornLine size={34} className="mx-auto text-[#c9a96a]" />
@@ -426,13 +608,13 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
       <div className="px-3 sm:px-8 pb-8 pt-6">
         {!streaming && (
           <div className="mb-4 rounded-lg cinema-chip px-4 py-2.5 text-xs">
-            Streaming logos are off: this deployment doesn&apos;t have a <code className="font-mono">TMDB_API_KEY</code>.
+            Posters and streaming logos are off: this deployment doesn&apos;t have a <code className="font-mono">TMDB_API_KEY</code>.
             Add it in Vercel (Settings → Environment Variables, Production checked), then redeploy.
           </div>
         )}
 
-        {/* Toolbar: TV / Movies toggle + search */}
-        <div className="flex items-center gap-3 mb-4 flex-wrap">
+        {/* Toolbar: TV / Movies toggle, sort, refresh, search */}
+        <div className="flex items-center gap-2 sm:gap-3 mb-4 flex-wrap">
           <div className="flex rounded-full overflow-hidden cinema-chip p-1 gap-1">
             {(["tv", "movie"] as const).map((t) => {
               const { plural, icon: Icon } = TYPE_LABEL[t];
@@ -449,6 +631,16 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
               );
             })}
           </div>
+
+          <label className="flex items-center gap-1.5 pl-3 pr-2 py-2 rounded-lg text-xs cinema-chip cursor-pointer sm:order-last">
+            <ArrowUpDown size={13} className="cinema-muted" />
+            <span className="sr-only">Sort by</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}
+              className="bg-transparent text-[#efe6d6] text-xs pr-1 focus:outline-none cursor-pointer appearance-none">
+              {SORTS.map((s) => <option key={s.key} value={s.key} className="bg-[#1c1916]">{s.label}</option>)}
+            </select>
+            <ChevronDown size={12} className="cinema-muted pointer-events-none" />
+          </label>
 
           {streaming && (
             <button onClick={handleRefreshAll} disabled={detecting.size > 0}
@@ -471,17 +663,17 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
         </div>
 
         {(platforms.length > 0 || notStreamingCount > 0) && (
-          <div className="flex items-center gap-1.5 mb-5 flex-wrap" aria-label="Filter by streaming platform">
-            <span className="cinema-smallcaps cinema-muted mr-2">Streaming on</span>
+          <div className="flex items-center gap-1.5 mb-5 overflow-x-auto sm:flex-wrap pb-1 -mx-1 px-1" aria-label="Filter by streaming platform">
+            <span className="cinema-smallcaps cinema-muted mr-2 shrink-0">Streaming on</span>
             <button onClick={() => setPlatform(null)}
-              className={cn("px-3 py-1.5 rounded-full text-xs font-medium", !activePlatform ? "cinema-chip-active" : "cinema-chip")}>
+              className={cn("px-3 py-1.5 rounded-full text-xs font-medium shrink-0", !activePlatform ? "cinema-chip-active" : "cinema-chip")}>
               All
             </button>
             {platforms.map((p) => {
               const active = activePlatform === p.name;
               return (
                 <button key={p.name} onClick={() => setPlatform(active ? null : p.name)}
-                  className={cn("flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium", active ? "cinema-chip-active" : "cinema-chip")}>
+                  className={cn("flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium shrink-0", active ? "cinema-chip-active" : "cinema-chip")}>
                   {p.logo
                     // eslint-disable-next-line @next/next/no-img-element
                     ? <img src={p.logo} alt="" className="w-5 h-5 rounded-full object-cover" />
@@ -493,22 +685,51 @@ export default function WatchTracker({ initialData, streaming }: { initialData: 
             })}
             {notStreamingCount > 0 && (
               <button onClick={() => setPlatform(activePlatform === NOT_STREAMING ? null : NOT_STREAMING)}
-                className={cn("px-3 py-1.5 rounded-full text-xs font-medium", activePlatform === NOT_STREAMING ? "cinema-chip-active" : "cinema-chip")}>
+                className={cn("px-3 py-1.5 rounded-full text-xs font-medium shrink-0", activePlatform === NOT_STREAMING ? "cinema-chip-active" : "cinema-chip")}>
                 Not on streaming <span className="text-[10px] opacity-75">{notStreamingCount}</span>
               </button>
             )}
           </div>
         )}
 
+        {/* Phone and tablet: one list at a time */}
+        <div className="lg:hidden grid grid-cols-3 mb-4 border-b border-[#c9a96a]/20" role="tablist">
+          {STATUSES.map((s) => {
+            const active = mobileTab === s.key;
+            return (
+              <button key={s.key} role="tab" aria-selected={active} onClick={() => setMobileTab(s.key)}
+                className={cn("pb-2.5 pt-1 text-center border-b-2 -mb-px transition-colors", active ? "border-[#c9a96a]" : "border-transparent")}>
+                <span className="block cinema-smallcaps !text-[9px] !tracking-[0.2em]" style={{ color: active ? STATUS_ACCENT[s.key] : undefined }}>{s.kicker}</span>
+                <span className={cn("block cinema-font-marquee italic text-[16px] mt-0.5 leading-tight", active ? "text-[#efe6d6]" : "cinema-muted")}>
+                  {s.short}
+                  <span className="not-italic text-[13px] text-[#c9a96a] ml-1">{byStatus(s.key).length}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
           {STATUSES.map((s) => (
-            <StatusColumn key={s.key} status={s} type={type}
-              items={sortItems(visible.filter((i) => i.status === s.key), s.key)}
-              detecting={detecting} streaming={streaming}
-              onAdd={handleAdd} onUpdate={handleSaveDetails} onMove={handleMove} onDelete={handleDelete} onRedetect={handleRedetect} />
+            <div key={s.key} className={cn(mobileTab !== s.key && "hidden lg:block")}>
+              <StatusColumn status={s} type={type} items={byStatus(s.key)}
+                detecting={detecting} streaming={streaming} dragging={dragging}
+                onAdd={handleAdd} onUpdate={handleSaveDetails} onMove={handleMove} onDelete={handleDelete} onRedetect={handleRedetect}
+                onDragStart={setDraggingId} onDragEnd={() => setDraggingId(null)} />
+            </div>
           ))}
         </div>
       </div>
+
+      {/* Undo bar */}
+      {undo && (
+        <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-8 z-50 flex items-center gap-3 rounded-full border border-[#c9a96a]/30 bg-[#1c1916] pl-4 pr-1.5 py-1.5 shadow-2xl shadow-black/50 text-sm text-[#efe6d6]">
+          <span className="max-w-[55vw] truncate">Removed “{undo.title}”</span>
+          <button onClick={handleUndo} className="flex items-center gap-1.5 rounded-full cinema-btn-gold px-3 py-1 text-xs font-semibold">
+            <Undo2 size={12} /> Undo
+          </button>
+        </div>
+      )}
     </div>
   );
 }

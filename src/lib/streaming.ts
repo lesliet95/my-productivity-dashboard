@@ -6,11 +6,21 @@ export interface StreamingProvider {
 export interface StreamingLookup {
   tmdbId: number;
   year?: string;
+  poster: string | null; // full image URL
+  watchLink?: string;    // TMDB "where to watch" page for the region
   providers: StreamingProvider[];
+}
+
+export interface TitleSuggestion {
+  tmdbId: number;
+  title: string;
+  year?: string;
+  poster: string | null;
 }
 
 const API = "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p/w92";
+const POSTER = "https://image.tmdb.org/t/p/w185";
 const REGION = process.env.TMDB_REGION || "US";
 
 type TmdbProvider = { provider_id: number; provider_name: string; logo_path: string; display_priority?: number };
@@ -72,23 +82,38 @@ async function tmdb<T>(path: string, params: Record<string, string> = {}): Promi
   return (await res.json()) as T;
 }
 
-/** Find a title on TMDB and return where it streams (subscription, free or with ads) in REGION. */
+type TmdbHit = { id: number; name?: string; title?: string; first_air_date?: string; release_date?: string; poster_path?: string | null; popularity?: number };
+
+const yearOf = (h: TmdbHit) => (h.first_air_date || h.release_date || "").slice(0, 4) || undefined;
+const posterOf = (h: { poster_path?: string | null }) => (h.poster_path ? POSTER + h.poster_path : null);
+
+/** Title suggestions for the add box. */
+export async function searchTmdb(query: string, type: "tv" | "movie"): Promise<TitleSuggestion[]> {
+  const search = await tmdb<{ results: TmdbHit[] }>(`/search/${type}`, { query, include_adult: "false" });
+  return (search?.results ?? []).slice(0, 6).map((h) => ({
+    tmdbId: h.id, title: h.name || h.title || query, year: yearOf(h), poster: posterOf(h),
+  }));
+}
+
+/** Find a title on TMDB (or use a known id) and return its poster and where it streams in REGION. */
 export async function lookupStreaming(title: string, type: "tv" | "movie", tmdbId?: number): Promise<StreamingLookup | null> {
   let id = tmdbId;
   let year: string | undefined;
+  let poster: string | null = null;
   if (!id) {
-    const search = await tmdb<{ results: { id: number; first_air_date?: string; release_date?: string }[] }>(
-      `/search/${type}`, { query: title, include_adult: "false" },
-    );
+    const search = await tmdb<{ results: TmdbHit[] }>(`/search/${type}`, { query: title, include_adult: "false" });
     const hit = search?.results?.[0];
     if (!hit) return null;
     id = hit.id;
-    year = (hit.first_air_date || hit.release_date || "").slice(0, 4) || undefined;
+    year = yearOf(hit);
+    poster = posterOf(hit);
+  } else {
+    const details = await tmdb<TmdbHit>(`/${type}/${id}`);
+    if (details) { year = yearOf(details); poster = posterOf(details); }
   }
 
-  const data = await tmdb<{ results: Record<string, TmdbRegion> }>(`/${type}/${id}/watch/providers`);
-  if (!data) return null;
-  const region = data.results?.[REGION] ?? {};
+  const data = await tmdb<{ results: Record<string, TmdbRegion & { link?: string }> }>(`/${type}/${id}/watch/providers`);
+  const region = data?.results?.[REGION] ?? {};
   const seen = new Set<number>();
   const providers: StreamingProvider[] = [];
   for (const p of [...(region.flatrate ?? []), ...(region.free ?? []), ...(region.ads ?? [])]
@@ -97,5 +122,5 @@ export async function lookupStreaming(title: string, type: "tv" | "movie", tmdbI
     seen.add(p.provider_id);
     providers.push({ name: p.provider_name, logo: IMG + p.logo_path });
   }
-  return { tmdbId: id, year, providers };
+  return { tmdbId: id, year, poster, watchLink: region.link, providers };
 }

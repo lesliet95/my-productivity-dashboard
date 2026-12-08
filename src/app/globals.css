@@ -173,7 +173,6 @@ body {
     radial-gradient(ellipse 70% 45% at 50% 0%, rgba(201, 169, 106, 0.10), transparent 70%),
     var(--c-bg);
   border-radius: 1.25rem;
-  overflow: hidden;
   box-shadow: 0 24px 60px rgba(15, 14, 13, 0.35);
   -webkit-font-smoothing: antialiased;
 }
