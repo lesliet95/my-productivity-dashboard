@@ -16,8 +16,6 @@ export interface WatchItem {
   rating?: number; // 1–5
   notes?: string;
   platform?: string;
-  season?: number; // TV progress
-  episode?: number;
   // Auto-detected streaming info (TMDB)
   tmdbId?: number;
   year?: string;
