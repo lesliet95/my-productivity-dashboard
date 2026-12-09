@@ -55,6 +55,7 @@ const COL_ACCENT: Record<TaskCategory | "Uncategorized", { header: string; label
   "Food":          { header: "bg-orange-50", label: "text-orange-700", dot: "bg-orange-400" },
   "Self Care":     { header: "bg-pink-50",   label: "text-pink-700",   dot: "bg-pink-400" },
   "Admin":         { header: "bg-slate-50",  label: "text-slate-700",  dot: "bg-slate-400" },
+  "Fun":           { header: "bg-yellow-50", label: "text-yellow-800", dot: "bg-yellow-400" },
   "Uncategorized": { header: "bg-gray-50",   label: "text-gray-600",   dot: "bg-gray-400" },
 };
 
