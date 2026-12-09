@@ -8,7 +8,7 @@ import {
   type Task, type Subtask,
 } from "@/lib/actions/tasks";
 import { TASK_CATEGORIES, CATEGORY_STYLES, type TaskCategory } from "@/lib/taskCategories";
-import { Plus, Trash2, ChevronDown, Calendar, LayoutGrid, ChevronLeft, ChevronRight, Check, ListChecks } from "lucide-react";
+import { Plus, Trash2, Calendar, LayoutGrid, List, ChevronLeft, ChevronRight, Check, ListChecks } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const AvailableCategoriesCtx = createContext<TaskCategory[]>(TASK_CATEGORIES);
@@ -85,7 +85,7 @@ function SubtaskRow({ subtask, onToggle, onDelete, onEdit }: {
         onClick={onToggle}
         className={cn(
           "w-3.5 h-3.5 rounded border shrink-0 flex items-center justify-center transition-colors",
-          subtask.completed ? "bg-indigo-500 border-indigo-500 text-white" : "border-gray-300 hover:border-indigo-400"
+          subtask.completed ? "bg-indigo-600 border-indigo-600 text-white" : "border-stone-500 hover:border-indigo-600"
         )}
       >
         {subtask.completed && <Check size={9} />}
@@ -102,7 +102,7 @@ function SubtaskRow({ subtask, onToggle, onDelete, onEdit }: {
       ) : (
         <span
           onClick={() => setEditing(true)}
-          className={cn("flex-1 text-[11px] cursor-pointer hover:text-indigo-600 transition-colors", subtask.completed ? "line-through text-gray-400" : "text-gray-600")}
+          className={cn("flex-1 text-[11px] cursor-pointer hover:text-indigo-600 transition-colors", subtask.completed ? "line-through text-gray-700 opacity-70" : "text-gray-800")}
         >
           {subtask.title}
         </span>
@@ -150,12 +150,12 @@ function SubtaskList({ taskId, subtasks, onUpdate }: {
         />
       ))}
       <form onSubmit={handleAdd} className="flex items-center gap-1 pt-0.5">
-        <Plus size={10} className="text-gray-300 shrink-0" />
+        <Plus size={10} className="text-gray-700 shrink-0" />
         <input
           value={newTitle}
           onChange={(e) => setNewTitle(e.target.value)}
           placeholder="Add subtask…"
-          className="flex-1 text-[11px] text-gray-500 bg-transparent placeholder-gray-300 focus:outline-none"
+          className="flex-1 text-[11px] text-gray-800 bg-transparent placeholder:text-stone-600 focus:outline-none"
         />
         {newTitle.trim() && (
           <button type="submit" className="text-[10px] text-indigo-500 hover:text-indigo-700 font-medium">Add</button>
@@ -201,7 +201,7 @@ function EditableDueDate({ taskId, dueDate, onSave, isOverdue }: {
       onClick={() => setEditing(true)}
       className={cn(
         "text-xs flex items-center gap-1 hover:underline transition-colors",
-        isOverdue ? "text-red-500 font-medium" : dueDate ? "text-gray-400" : "text-gray-300 hover:text-gray-500"
+        isOverdue ? "text-red-700 font-semibold" : dueDate ? "text-gray-700" : "text-gray-700 hover:text-gray-900"
       )}
     >
       <Calendar size={11} />
@@ -238,7 +238,7 @@ function InlineAddTask({ category, onAdd }: { category: TaskCategory | null; onA
     return (
       <button
         onClick={() => setOpen(true)}
-        className="flex items-center gap-1.5 w-full px-3 py-2 text-xs text-gray-400 hover:text-gray-600 hover:bg-gray-50 rounded-b-xl transition-colors"
+        className="flex items-center gap-1.5 w-full px-3 py-2 text-xs text-gray-700 hover:text-gray-900 hover:bg-gray-50 rounded-b-xl transition-colors"
       >
         <Plus size={12} /> New task
       </button>
@@ -409,7 +409,7 @@ function CategoryColumn({ category, tasks, onToggle, onDelete, onAdd, onDescript
       <div className={cn("flex items-center gap-2 px-4 py-3 border-b border-gray-100", accent.header)}>
         <span className={cn("w-2.5 h-2.5 rounded-sm shrink-0", accent.dot)} />
         <span className={cn("text-sm font-semibold truncate", accent.label)}>{category}</span>
-        <span className="ml-auto text-xs text-gray-400 font-medium">{pending}</span>
+        <span className="ml-auto text-xs text-gray-700 font-semibold">{pending}</span>
       </div>
       <div className="flex-1 p-2 space-y-1 min-h-[72px]">
         {tasks.filter((t) => !t.completed).map((task) => (
@@ -424,10 +424,50 @@ function CategoryColumn({ category, tasks, onToggle, onDelete, onAdd, onDescript
   );
 }
 
-// ── Table row ─────────────────────────────────────────────────────────────────
+// ── Date helpers for the grouped list ─────────────────────────────────────────
 
-function TableRow({ task, onToggle, onDelete, onDescriptionSave, onCategoryChange, onDueDateSave, onSubtasksUpdate, onPriorityChange, onTitleSave }: {
+function localDateStr(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function addDays(dateStr: string, days: number) {
+  const d = new Date(dateStr + "T00:00:00");
+  d.setDate(d.getDate() + days);
+  return localDateStr(d);
+}
+
+type Bucket = "Overdue" | "Today" | "This week" | "Later" | "No date";
+const BUCKETS: Bucket[] = ["Overdue", "Today", "This week", "Later", "No date"];
+
+function bucketFor(dueDate: string | null, today: string): Bucket {
+  if (!dueDate) return "No date";
+  if (dueDate < today) return "Overdue";
+  if (dueDate === today) return "Today";
+  if (dueDate <= addDays(today, 6)) return "This week";
+  return "Later";
+}
+
+function relativeDue(dueDate: string, today: string) {
+  if (dueDate === today) return "Today";
+  if (dueDate === addDays(today, 1)) return "Tomorrow";
+  const d = new Date(dueDate + "T00:00:00");
+  if (dueDate > today && dueDate <= addDays(today, 6)) return d.toLocaleDateString("en-US", { weekday: "short" });
+  const sameYear = dueDate.slice(0, 4) === today.slice(0, 4);
+  return d.toLocaleDateString("en-US", sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+}
+
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 } as const;
+const PRIORITY_DOT: Record<"high" | "medium" | "low", string> = {
+  high: "bg-red-600",
+  medium: "bg-amber-600",
+  low: "border-[1.5px] border-stone-500",
+};
+
+// ── List row ──────────────────────────────────────────────────────────────────
+
+function ListRow({ task, today, onToggle, onDelete, onDescriptionSave, onCategoryChange, onDueDateSave, onSubtasksUpdate, onPriorityChange, onTitleSave }: {
   task: Task;
+  today: string;
   onToggle: (id: number) => void;
   onDelete: (id: number) => void;
   onDescriptionSave: (id: number, desc: string) => void;
@@ -446,7 +486,7 @@ function TableRow({ task, onToggle, onDelete, onDescriptionSave, onCategoryChang
   const [draft, setDraft] = useState(task.description ?? "");
   const draftRef = React.useRef(draft);
   draftRef.current = draft;
-  const isOverdue = !task.completed && task.due_date && task.due_date < new Date().toISOString().slice(0, 10);
+  const isOverdue = !task.completed && !!task.due_date && task.due_date < today;
   const subtasksDone = task.subtasks.filter((s) => s.completed).length;
   const subtasksTotal = task.subtasks.length;
 
@@ -458,129 +498,129 @@ function TableRow({ task, onToggle, onDelete, onDescriptionSave, onCategoryChang
   }
 
   function handleDescBlur() {
-    if (draftRef.current !== (task.description ?? "")) {
-      onDescriptionSave(task.id, draftRef.current);
-    }
+    if (draftRef.current !== (task.description ?? "")) onDescriptionSave(task.id, draftRef.current);
   }
 
   return (
-    <>
-      <tr className={cn("group border-b border-gray-100 hover:bg-gray-50 transition-colors", task.completed && "opacity-50")}>
-        <td className="py-2.5 px-4">
-          <div className="flex items-center gap-2">
-            <button onClick={() => setExpanded((v) => !v)} className="text-gray-600 hover:text-indigo-500 shrink-0 transition-colors">
-              <ChevronDown size={13} className={cn("transition-transform", expanded && "rotate-180")} />
-            </button>
-            <div className="flex items-center gap-1 flex-wrap">
-              {editingTitle ? (
-                <input
-                  autoFocus
-                  value={titleDraft}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onBlur={handleTitleBlur}
-                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setTitleDraft(task.title); setEditingTitle(false); } }}
-                  className="text-sm font-medium bg-white border border-indigo-300 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-indigo-300 min-w-[160px]"
-                />
-              ) : (
-                <span
-                  className={cn("text-sm font-medium cursor-pointer hover:text-indigo-600 transition-colors", task.completed && "line-through text-gray-400")}
-                  onClick={() => setExpanded((v) => !v)}
-                  onDoubleClick={() => setEditingTitle(true)}
-                  title="Double-click to edit"
-                >
-                  {task.title}
-                </span>
-              )}
-              {subtasksTotal > 0 && (
-                <span className={cn(
-                  "inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full",
-                  subtasksDone === subtasksTotal ? "bg-indigo-100 text-indigo-600" : "bg-slate-100 text-slate-500"
-                )}>
-                  <ListChecks size={9} />{subtasksDone}/{subtasksTotal}
-                </span>
-              )}
-            </div>
-          </div>
-        </td>
-        <td className="py-2.5 px-4 text-xs whitespace-nowrap">
-          <EditableDueDate taskId={task.id} dueDate={task.due_date} onSave={onDueDateSave} isOverdue={!!isOverdue} />
-        </td>
-        <td className="py-2.5 px-4">
-          <PrioritySelect taskId={task.id} priority={task.priority} onChange={onPriorityChange} />
-        </td>
-        <td className="py-2.5 px-4">
-          <select
-            value={task.category ?? ""}
-            onChange={(e) => onCategoryChange(task.id, (e.target.value as TaskCategory) || null)}
-            className={cn(
-              "text-xs px-2 py-1 rounded-full font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-indigo-300 border border-transparent hover:border-gray-300 transition-colors",
-              task.category ? CATEGORY_STYLES[task.category].pill : "text-gray-400 bg-gray-100"
-            )}
-          >
-            <option value="">Uncategorized</option>
-            {availableCategories.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </td>
-        <td className="py-2.5 px-4 text-center">
-          <input type="checkbox" checked={task.completed} onChange={() => onToggle(task.id)}
-            className="w-4 h-4 rounded border-gray-300 text-indigo-600 cursor-pointer" />
-        </td>
-        <td className="py-2.5 pr-4 text-right">
-          <button onClick={() => onDelete(task.id)}
-            className="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-400 transition-all">
-            <Trash2 size={13} />
-          </button>
-        </td>
-      </tr>
-      {expanded && (
-        <tr className="border-b border-gray-100 bg-gray-50">
-          <td colSpan={6} className="px-10 py-2">
-            <div className="space-y-2">
-              <textarea
+    <div className="border-t border-gray-200 first:border-t-0">
+      <div className="flex items-start gap-3 px-3 sm:px-4 py-3 sm:py-2.5 hover:bg-white/30 transition-colors">
+        <input
+          type="checkbox"
+          checked={task.completed}
+          onChange={() => onToggle(task.id)}
+          aria-label={task.completed ? "Mark as not done" : "Mark as done"}
+          className="mt-0.5 w-[18px] h-[18px] shrink-0 cursor-pointer accent-[#6e3d23]"
+        />
+        <div className="flex-1 min-w-0 sm:flex sm:items-center sm:gap-3">
+          <div className="flex items-center gap-2 min-w-0 sm:flex-1">
+            <span className={cn("w-2 h-2 rounded-full shrink-0", PRIORITY_DOT[task.priority])} title={`${task.priority} priority`} />
+            {editingTitle ? (
+              <input
                 autoFocus
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onBlur={handleDescBlur}
-                placeholder="Add a description…"
-                rows={2}
-                className="w-full text-xs text-gray-600 bg-white border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-300 placeholder-gray-300"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={handleTitleBlur}
+                onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setTitleDraft(task.title); setEditingTitle(false); } }}
+                className="flex-1 min-w-0 text-[15px] sm:text-sm bg-white border border-indigo-300 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-indigo-300"
               />
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-gray-400">Category:</span>
-                <select
-                  value={task.category ?? ""}
-                  onChange={(e) => onCategoryChange(task.id, (e.target.value as TaskCategory) || null)}
-                  className="text-xs text-gray-600 bg-white border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-300"
-                >
-                  <option value="">Uncategorized</option>
-                  {availableCategories.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-              <div>
-                <p className="text-[11px] font-semibold text-gray-400 mb-1 uppercase tracking-wide">Subtasks</p>
-                <SubtaskList taskId={task.id} subtasks={task.subtasks} onUpdate={onSubtasksUpdate} />
-              </div>
-            </div>
-          </td>
-        </tr>
+            ) : (
+              <button
+                onClick={() => setExpanded((v) => !v)}
+                onDoubleClick={() => setEditingTitle(true)}
+                title="Click for details · double-click to rename"
+                className={cn(
+                  "flex-1 min-w-0 text-left text-[15px] sm:text-sm text-gray-900 hover:text-indigo-600 transition-colors sm:truncate",
+                  task.completed && "line-through text-gray-700"
+                )}
+              >
+                {task.title}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 mt-1.5 sm:mt-0 shrink-0">
+            {subtasksTotal > 0 && (
+              <span className={cn(
+                "inline-flex items-center gap-0.5 text-[11px] font-semibold px-1.5 py-0.5 rounded-full",
+                subtasksDone === subtasksTotal ? "bg-indigo-100 text-indigo-700" : "bg-indigo-50 text-indigo-700"
+              )}>
+                <ListChecks size={11} />{subtasksDone}/{subtasksTotal}
+              </span>
+            )}
+            {task.category && (
+              <span className={cn("text-xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap", CATEGORY_STYLES[task.category].pill)}>
+                {task.category}
+              </span>
+            )}
+            <span className={cn(
+              "ml-auto sm:ml-1 text-xs whitespace-nowrap sm:w-16 text-right",
+              isOverdue ? "text-red-700 font-bold" : "text-gray-700"
+            )}>
+              {task.due_date ? relativeDue(task.due_date, today) : <span className="hidden sm:inline">—</span>}
+            </span>
+          </div>
+        </div>
+      </div>
+      {expanded && (
+        <div className="px-3 sm:px-4 pb-3 pl-10 sm:pl-[52px] space-y-2.5">
+          <textarea
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={handleDescBlur}
+            placeholder="Add a description…"
+            rows={2}
+            className="w-full text-sm text-gray-800 bg-white border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-300"
+          />
+          <div className="flex items-center gap-x-4 gap-y-2 flex-wrap text-xs text-gray-700">
+            <label className="flex items-center gap-1.5">
+              Due <EditableDueDate taskId={task.id} dueDate={task.due_date} onSave={onDueDateSave} isOverdue={isOverdue} />
+            </label>
+            <span className="flex items-center gap-1.5">
+              Priority <PrioritySelect taskId={task.id} priority={task.priority} onChange={onPriorityChange} />
+            </span>
+            <label className="flex items-center gap-1.5">
+              Category
+              <select
+                value={task.category ?? ""}
+                onChange={(e) => onCategoryChange(task.id, (e.target.value as TaskCategory) || null)}
+                className="text-xs text-gray-800 bg-white border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-300"
+              >
+                <option value="">Uncategorized</option>
+                {availableCategories.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <button
+              onClick={() => onDelete(task.id)}
+              className="ml-auto flex items-center gap-1 text-red-700 hover:text-red-800 font-medium"
+            >
+              <Trash2 size={13} /> Delete
+            </button>
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold text-gray-700 mb-1 uppercase tracking-wide">Subtasks</p>
+            <SubtaskList taskId={task.id} subtasks={task.subtasks} onUpdate={onSubtasksUpdate} />
+          </div>
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
-// ── Add row inside table ───────────────────────────────────────────────────────
+// ── Quick add bar ─────────────────────────────────────────────────────────────
 
-function AddTableRow({ onAdd, onCancel }: { onAdd: (t: Task) => void; onCancel: () => void }) {
+function QuickAdd({ defaultCategory, onAdd }: { defaultCategory: TaskCategory | null; onAdd: (t: Task) => void }) {
   const availableCategories = useAvailableCategories();
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<"low" | "medium" | "high">("medium");
   const [dueDate, setDueDate] = useState("");
-  const [category, setCategory] = useState<TaskCategory | "">("");
+  const [category, setCategory] = useState<TaskCategory | "">(defaultCategory ?? "");
   const [loading, setLoading] = useState(false);
+
+  React.useEffect(() => { setCategory(defaultCategory ?? ""); }, [defaultCategory]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || loading) return;
     setLoading(true);
     try {
       await createTask({ title: title.trim(), priority, due_date: dueDate || undefined, category: category || undefined });
@@ -592,49 +632,50 @@ function AddTableRow({ onAdd, onCancel }: { onAdd: (t: Task) => void; onCancel: 
       subtasks: [],
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     });
+    setTitle(""); setDueDate(""); setPriority("medium"); setLoading(false);
   }
 
+  const showOptions = title.trim().length > 0;
+
   return (
-    <tr className="border-b border-indigo-100 bg-indigo-50">
-      <td className="py-2 px-4">
-        <form id="add-row-form" onSubmit={handleSubmit}>
-          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)}
-            placeholder="Task name…" required
-            className="w-full text-sm bg-white border border-indigo-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-        </form>
-      </td>
-      <td className="py-2 px-4">
-        <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)}
-          className="text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none w-full" />
-      </td>
-      <td className="py-2 px-4">
-        <select value={priority} onChange={(e) => setPriority(e.target.value as "low" | "medium" | "high")}
-          className="text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none w-full">
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-        </select>
-      </td>
-      <td className="py-2 px-4">
-        <select value={category} onChange={(e) => setCategory(e.target.value as TaskCategory | "")}
-          className="text-xs bg-white border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none w-full">
-          <option value="">None</option>
-          {availableCategories.map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
-      </td>
-      <td className="py-2 px-4 text-center">
-        <div className="flex items-center justify-center gap-2">
-          <button type="submit" form="add-row-form" disabled={loading || !title.trim()}
-            className="text-xs bg-indigo-600 text-white px-3 py-1 rounded-lg hover:bg-indigo-700 disabled:opacity-50">
-            {loading ? "…" : "Add"}
+    <form onSubmit={handleSubmit} className="rounded-xl border-[1.5px] border-dashed border-indigo-300 bg-gray-50 px-3 sm:px-4 py-2.5">
+      <div className="flex items-center gap-2.5">
+        <Plus size={16} className="text-gray-700 shrink-0" />
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Add a task…"
+          aria-label="New task title"
+          className="flex-1 min-w-0 text-[15px] sm:text-sm text-gray-900 bg-transparent placeholder:text-stone-600 focus:outline-none py-0.5"
+        />
+        {showOptions && (
+          <button type="submit" disabled={loading}
+            className="text-xs bg-indigo-600 text-white px-3 py-1.5 rounded-lg hover:bg-indigo-700 disabled:opacity-50 font-semibold shrink-0">
+            {loading ? "Adding…" : "Add"}
           </button>
-          <button onClick={onCancel} className="text-xs text-gray-500 hover:text-gray-700 px-1">✕</button>
+        )}
+      </div>
+      {showOptions && (
+        <div className="flex flex-wrap items-center gap-2 mt-2 pl-[26px]">
+          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} aria-label="Due date"
+            className="text-xs text-gray-800 bg-white border border-gray-200 rounded-lg px-2 py-1 focus:outline-none" />
+          <select value={priority} onChange={(e) => setPriority(e.target.value as "low" | "medium" | "high")} aria-label="Priority"
+            className="text-xs text-gray-800 bg-white border border-gray-200 rounded-lg px-2 py-1 focus:outline-none">
+            <option value="high">High priority</option>
+            <option value="medium">Medium priority</option>
+            <option value="low">Low priority</option>
+          </select>
+          <select value={category} onChange={(e) => setCategory(e.target.value as TaskCategory | "")} aria-label="Category"
+            className="text-xs text-gray-800 bg-white border border-gray-200 rounded-lg px-2 py-1 focus:outline-none">
+            <option value="">No category</option>
+            {availableCategories.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
         </div>
-      </td>
-      <td />
-    </tr>
+      )}
+    </form>
   );
 }
+
 
 // ── Calendar view ─────────────────────────────────────────────────────────────
 
@@ -754,17 +795,34 @@ function CalendarView({ tasks, onToggle }: { tasks: Task[]; onToggle: (id: numbe
 
 // ── Root ───────────────────────────────────────────────────────────────────────
 
+type View = "list" | "board" | "calendar";
+const VIEW_KEY = "tasks_view_v1";
+
 export default function TaskList({ initialTasks, partnerCategories }: { initialTasks: Task[]; partnerCategories?: TaskCategory[] }) {
   const availableCategories = partnerCategories ?? TASK_CATEGORIES;
   const [tasks, setTasks] = useState(initialTasks);
   const [, startTransition] = useTransition();
-  const [showAddRow, setShowAddRow] = useState(false);
   const { toast } = useToast();
+  const [view, setView] = useState<View>("list");
+  const [filter, setFilter] = useState<TaskCategory | "All" | "Uncategorized">("All");
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [today, setToday] = useState(() => localDateStr(new Date()));
+
+  React.useEffect(() => {
+    const saved = window.localStorage.getItem(VIEW_KEY);
+    if (saved === "list" || saved === "board" || saved === "calendar") setView(saved);
+    setToday(localDateStr(new Date()));
+  }, []);
+
+  function changeView(v: View) {
+    setView(v);
+    try { window.localStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ }
+  }
 
   function handleToggle(id: number) {
     const task = tasks.find((t) => t.id === id);
     const completing = task && !task.completed;
-    setTasks((prev) => prev.map((t) => t.id === id ? { ...t, completed: !t.completed } : t));
+    setTasks((prev) => prev.map((t) => t.id === id ? { ...t, completed: !t.completed, updated_at: new Date().toISOString() } : t));
     if (completing) toast("Task completed ✓");
     startTransition(() => toggleTask(id));
   }
@@ -810,119 +868,150 @@ export default function TaskList({ initialTasks, partnerCategories }: { initialT
     startTransition(() => updateTaskTitle(id, title));
   }
 
-  const [tableFilter, setTableFilter] = useState<"all" | "pending" | "completed">("all");
-
-  const tableTasks = tasks
-    .filter((t) => tableFilter === "all" ? true : tableFilter === "pending" ? !t.completed : t.completed)
-    .sort((a, b) => {
-      if (a.completed !== b.completed) return a.completed ? 1 : -1;
-      const p = { high: 0, medium: 1, low: 2 };
-      return (p[a.priority] ?? 1) - (p[b.priority] ?? 1);
-    });
-
-  const [topView, setTopView] = useState<"upcoming" | "calendar">("upcoming");
-  const hasUncategorized = tasks.some((t) => !t.category);
-
   const sharedProps = { onToggle: handleToggle, onDelete: handleDelete, onDescriptionSave: handleDescriptionSave, onCategoryChange: handleCategoryChange, onDueDateSave: handleDueDateSave, onSubtasksUpdate: handleSubtasksUpdate, onPriorityChange: handlePriorityChange, onTitleSave: handleTitleSave };
+
+  const openTasks = tasks.filter((t) => !t.completed);
+  const hasUncategorized = tasks.some((t) => !t.category);
+  const matchesFilter = (t: Task) =>
+    filter === "All" ? true : filter === "Uncategorized" ? !t.category : t.category === filter;
+
+  const filteredOpen = openTasks.filter(matchesFilter);
+  const grouped = BUCKETS.map((bucket) => ({
+    bucket,
+    items: filteredOpen
+      .filter((t) => bucketFor(t.due_date, today) === bucket)
+      .sort((a, b) => {
+        if (a.due_date && b.due_date && a.due_date !== b.due_date) return a.due_date < b.due_date ? -1 : 1;
+        return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+      }),
+  })).filter((g) => g.items.length > 0);
+  const filteredDone = tasks
+    .filter((t) => t.completed && matchesFilter(t))
+    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+
+  const filterChips: { key: TaskCategory | "All" | "Uncategorized"; label: string; count: number; dot?: string }[] = [
+    { key: "All", label: "All", count: openTasks.length },
+    ...availableCategories.map((c) => ({ key: c, label: c, count: openTasks.filter((t) => t.category === c).length, dot: COL_ACCENT[c].dot })),
+    ...(hasUncategorized ? [{ key: "Uncategorized" as const, label: "Uncategorized", count: openTasks.filter((t) => !t.category).length, dot: COL_ACCENT.Uncategorized.dot }] : []),
+  ];
+
+  const views: { key: View; label: string; icon: React.ReactNode }[] = [
+    { key: "list", label: "List", icon: <List size={13} /> },
+    { key: "board", label: "Board", icon: <LayoutGrid size={13} /> },
+    { key: "calendar", label: "Calendar", icon: <Calendar size={13} /> },
+  ];
 
   return (
     <AvailableCategoriesCtx.Provider value={availableCategories}>
-    <div className="space-y-8">
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-widest">
-            {topView === "upcoming" ? "By Category" : "Calendar"}
-          </h2>
-          <div className="flex gap-0.5 bg-gray-100 p-0.5 rounded-lg">
+    <div className="space-y-4">
+      <div className="flex">
+        <div role="tablist" aria-label="Task view" className="flex gap-0.5 bg-gray-100 p-0.5 rounded-lg">
+          {views.map((v) => (
             <button
-              onClick={() => setTopView("upcoming")}
-              className={cn("flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors",
-                topView === "upcoming" ? "bg-white shadow-sm text-gray-900" : "text-gray-500 hover:text-gray-700")}
+              key={v.key}
+              role="tab"
+              aria-selected={view === v.key}
+              onClick={() => changeView(v.key)}
+              className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors",
+                view === v.key ? "bg-gray-50 shadow-sm text-gray-900" : "text-gray-700 hover:text-gray-900")}
             >
-              <LayoutGrid size={12} /> Upcoming
+              {v.icon} {v.label}
             </button>
-            <button
-              onClick={() => setTopView("calendar")}
-              className={cn("flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors",
-                topView === "calendar" ? "bg-white shadow-sm text-gray-900" : "text-gray-500 hover:text-gray-700")}
-            >
-              <Calendar size={12} /> Calendar
-            </button>
-          </div>
+          ))}
         </div>
+      </div>
 
-        {topView === "upcoming" ? (
-          <>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-              {availableCategories.map((cat) => (
-                <CategoryColumn key={cat} category={cat}
-                  tasks={tasks.filter((t) => t.category === cat)}
-                  onAdd={handleAdd} {...sharedProps} />
-              ))}
+      {view === "list" && (
+        <>
+          <div className="flex gap-2 overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0 md:flex-wrap pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {filterChips.map((c) => (
+              <button
+                key={c.key}
+                onClick={() => setFilter(c.key)}
+                aria-pressed={filter === c.key}
+                className={cn(
+                  "flex items-center gap-1.5 shrink-0 text-[13px] font-semibold px-3 py-1.5 rounded-full border transition-colors",
+                  filter === c.key
+                    ? "bg-mahogany text-white border-mahogany"
+                    : "bg-white text-gray-800 border-indigo-300 hover:border-indigo-600"
+                )}
+              >
+                {c.dot && <span className={cn("w-2 h-2 rounded-sm", c.dot)} />}
+                {c.label} <span className={filter === c.key ? "text-white/80" : "text-gray-700"}>{c.count}</span>
+              </button>
+            ))}
+          </div>
+
+          <QuickAdd
+            defaultCategory={filter !== "All" && filter !== "Uncategorized" ? filter : null}
+            onAdd={handleAdd}
+          />
+
+          {grouped.length === 0 && (
+            <div className="text-center py-10 text-sm text-gray-700">
+              Nothing open{filter !== "All" ? ` in ${filter}` : ""}. Nice work!
             </div>
-            {hasUncategorized && (
-              <div className="mt-3 max-w-[220px]">
-                <CategoryColumn category="Uncategorized"
-                  tasks={tasks.filter((t) => !t.category)}
-                  onAdd={handleAdd} {...sharedProps} />
+          )}
+
+          {grouped.map(({ bucket, items }) => (
+            <section key={bucket}>
+              <h2 className={cn(
+                "flex items-center gap-2 text-xs font-bold uppercase tracking-widest px-1 mb-2",
+                bucket === "Overdue" ? "text-red-700" : "text-gray-700"
+              )}>
+                {bucket}
+                <span className={cn(
+                  "text-[11px] font-semibold tracking-normal px-2 py-px rounded-full",
+                  bucket === "Overdue" ? "bg-red-100 text-red-700" : "bg-gray-100 text-gray-700"
+                )}>{items.length}</span>
+              </h2>
+              <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+                {items.map((t) => <ListRow key={t.id} task={t} today={today} {...sharedProps} />)}
               </div>
-            )}
-          </>
-        ) : (
-          <CalendarView tasks={tasks.filter((t) => !t.completed)} onToggle={handleToggle} />
-        )}
-      </div>
+            </section>
+          ))}
 
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-widest">To-Do List</h2>
-          <div className="flex items-center gap-2">
-            <div className="flex gap-0.5 bg-gray-100 p-0.5 rounded-lg">
-              {(["all", "pending", "completed"] as const).map((f) => (
-                <button key={f} onClick={() => setTableFilter(f)}
-                  className={cn("px-3 py-1 rounded-md text-xs font-medium capitalize transition-colors",
-                    tableFilter === f ? "bg-white shadow-sm text-gray-900" : "text-gray-500 hover:text-gray-700")}>
-                  {f}
-                </button>
-              ))}
+          {filteredDone.length > 0 && (
+            <section>
+              <button
+                onClick={() => setShowCompleted((v) => !v)}
+                className="flex items-center gap-1.5 text-sm font-semibold text-gray-700 hover:text-gray-900 px-1 py-1"
+              >
+                <ChevronRight size={14} className={cn("transition-transform", showCompleted && "rotate-90")} />
+                {showCompleted ? "Hide" : "Show"} {filteredDone.length} completed
+              </button>
+              {showCompleted && (
+                <div className="mt-2 rounded-xl border border-gray-200 bg-white overflow-hidden opacity-80">
+                  {filteredDone.map((t) => <ListRow key={t.id} task={t} today={today} {...sharedProps} />)}
+                </div>
+              )}
+            </section>
+          )}
+        </>
+      )}
+
+      {view === "board" && (
+        <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory md:snap-none -mx-4 px-4 md:mx-0 md:px-0 pb-3 items-start">
+          {availableCategories.map((cat) => (
+            <div key={cat} className="w-[85%] sm:w-64 shrink-0 snap-start">
+              <CategoryColumn category={cat}
+                tasks={tasks.filter((t) => t.category === cat)}
+                onAdd={handleAdd} {...sharedProps} />
             </div>
-            <button onClick={() => setShowAddRow(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-xs font-medium hover:bg-indigo-700 transition-colors">
-              <Plus size={13} /> New
-            </button>
-          </div>
+          ))}
+          {hasUncategorized && (
+            <div className="w-[85%] sm:w-64 shrink-0 snap-start">
+              <CategoryColumn category="Uncategorized"
+                tasks={tasks.filter((t) => !t.category)}
+                onAdd={handleAdd} {...sharedProps} />
+            </div>
+          )}
         </div>
+      )}
 
-        <div className="rounded-xl border border-gray-200 overflow-hidden bg-white">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-gray-100 bg-gray-50">
-                <th className="text-left py-2.5 px-4 text-xs font-semibold text-gray-500">Name</th>
-                <th className="text-left py-2.5 px-4 text-xs font-semibold text-gray-500">Due Date</th>
-                <th className="text-left py-2.5 px-4 text-xs font-semibold text-gray-500">Priority</th>
-                <th className="text-left py-2.5 px-4 text-xs font-semibold text-gray-500">Category</th>
-                <th className="text-center py-2.5 px-4 text-xs font-semibold text-gray-500">Completed</th>
-                <th className="py-2.5 pr-4" />
-              </tr>
-            </thead>
-            <tbody>
-              {showAddRow && (
-                <AddTableRow onAdd={(t) => { handleAdd(t); setShowAddRow(false); }} onCancel={() => setShowAddRow(false)} />
-              )}
-              {tableTasks.length === 0 && !showAddRow ? (
-                <tr><td colSpan={6} className="text-center py-12 text-sm text-gray-400">No tasks — click New to add one</td></tr>
-              ) : (
-                tableTasks.map((t) => (
-                  <TableRow key={t.id} task={t} {...sharedProps} />
-                ))
-              )}
-            </tbody>
-          </table>
-          <div className="px-4 py-2 border-t border-gray-100 bg-gray-50 text-xs text-gray-400 font-medium tracking-wide">
-            COUNT {tableTasks.length}
-          </div>
-        </div>
-      </div>
+      {view === "calendar" && (
+        <CalendarView tasks={openTasks} onToggle={handleToggle} />
+      )}
     </div>
     </AvailableCategoriesCtx.Provider>
   );

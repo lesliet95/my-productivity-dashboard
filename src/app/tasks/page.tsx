@@ -28,7 +28,7 @@ export default async function TasksPage() {
       <div className="flex items-start justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Tasks</h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-gray-700 mt-1">
             {isPartner ? "Home, Admin & Fun tasks · " : ""}{completed} of {total} completed
             {high > 0 && ` · ${high} high priority`}
           </p>
