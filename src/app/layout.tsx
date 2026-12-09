@@ -41,7 +41,7 @@ export default function RootLayout({
           <ToastProvider>
             <PullToRefresh />
             <Sidebar />
-            <main className="flex-1 md:ml-64 p-4 md:p-8 pb-20 md:pb-8">{children}</main>
+            <main className="flex-1 min-w-0 md:ml-64 p-4 md:p-8 pb-20 md:pb-8">{children}</main>
           </ToastProvider>
         </AuthProvider>
       </body>
