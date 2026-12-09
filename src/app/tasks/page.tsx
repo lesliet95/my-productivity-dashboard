@@ -7,7 +7,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import type { TaskCategory } from "@/lib/taskCategories";
 
-const PARTNER_CATEGORIES: TaskCategory[] = ["Home", "Admin"];
+const PARTNER_CATEGORIES: TaskCategory[] = ["Home", "Admin", "Fun"];
 
 export default async function TasksPage() {
   const session = await getServerSession(authOptions);
@@ -29,7 +29,7 @@ export default async function TasksPage() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Tasks</h1>
           <p className="text-sm text-gray-500 mt-1">
-            {isPartner ? "Home & Admin tasks · " : ""}{completed} of {total} completed
+            {isPartner ? "Home, Admin & Fun tasks · " : ""}{completed} of {total} completed
             {high > 0 && ` · ${high} high priority`}
           </p>
         </div>
